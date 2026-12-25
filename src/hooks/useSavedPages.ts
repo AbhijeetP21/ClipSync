@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { useStore } from '@/lib/store'
 import { supabase } from '@/lib/supabase'
-import { subscribeToSavedNotes } from '@/lib/realtime'
+import { subscribeToPages, subscribeToSavedNotes } from '@/lib/realtime'
 import { uploadClipFile } from '@/lib/storage'
 import { SavedPage, SavedNote, ClipType } from '@/types'
 
@@ -55,9 +55,11 @@ export const useSavedPages = () => {
 
     // Subscribe to realtime changes
     const channel = subscribeToSavedNotes(auth.user.id)
+    const pagesChannel = subscribeToPages(auth.user.id)
 
     return () => {
       channel.unsubscribe()
+      pagesChannel.unsubscribe()
     }
   }, [auth.user, setSavedPages])
 
