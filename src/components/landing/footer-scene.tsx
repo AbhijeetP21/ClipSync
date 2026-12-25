@@ -7,10 +7,33 @@ import styles from './landing.module.css'
 const ink = { fill: 'var(--ink)' }
 const paper = { fill: 'var(--paper)' }
 
-export function FooterScene() {
+// The main cable. The moving cabin rides along it.
+const CABLE = 'M294 222 Q 760 330 1198 206'
+
+// Drawn with the cable clamp centred on 0,0, so it can hang from any point.
+function Cabin() {
+  return (
+    <g transform="translate(0 4)">
+      <rect x="-3" y="-4" width="6" height="30" style={ink} />
+      <rect x="-16" y="-8" width="32" height="8" rx="3" style={ink} />
+      <rect x="-34" y="24" width="68" height="52" rx="8" style={{ fill: 'var(--accent)' }} />
+      <rect x="-26" y="32" width="22" height="20" rx="3" style={{ fill: 'var(--window)' }} />
+      <rect x="4" y="32" width="22" height="20" rx="3" style={{ fill: 'var(--window)' }} />
+      <rect x="-34" y="62" width="68" height="4" style={{ fill: 'var(--ink)', opacity: 0.25 }} />
+    </g>
+  )
+}
+
+interface FooterSceneProps {
+  /** Let the cabin glide slowly between the stations (still under reduced motion). */
+  moving?: boolean
+  className?: string
+}
+
+export function FooterScene({ moving = false, className }: FooterSceneProps) {
   return (
     <svg
-      className={styles.footerScene}
+      className={`${styles.footerScene} ${className ?? ''}`}
       viewBox="0 0 1440 480"
       preserveAspectRatio="xMidYMax slice"
       aria-hidden="true"
@@ -49,18 +72,29 @@ export function FooterScene() {
       <rect x="1236" y="208" width="12" height="12" style={paper} />
 
       {/* Cables */}
-      <path d="M294 222 Q 760 330 1198 206" style={{ fill: 'none', stroke: 'var(--ink)', strokeWidth: 2 }} />
+      <path d={CABLE} style={{ fill: 'none', stroke: 'var(--ink)', strokeWidth: 2 }} />
       <path d="M294 230 Q 760 338 1198 214" style={{ fill: 'none', stroke: 'var(--ink)', strokeWidth: 1.2, opacity: 0.7 }} />
 
-      {/* The cabin, hung from the cable a little right of centre */}
-      <g transform="translate(792 276)">
-        <rect x="-3" y="-4" width="6" height="30" style={ink} />
-        <rect x="-16" y="-8" width="32" height="8" rx="3" style={ink} />
-        <rect x="-34" y="24" width="68" height="52" rx="8" style={{ fill: 'var(--accent)' }} />
-        <rect x="-26" y="32" width="22" height="20" rx="3" style={{ fill: 'var(--window)' }} />
-        <rect x="4" y="32" width="22" height="20" rx="3" style={{ fill: 'var(--window)' }} />
-        <rect x="-34" y="62" width="68" height="4" style={{ fill: 'var(--ink)', opacity: 0.25 }} />
+      {/* The cabin: parked a little right of centre, or gliding between stations */}
+      <g className={moving ? styles.cabinStill : undefined} transform="translate(792 272)">
+        <Cabin />
       </g>
+      {moving && (
+        <g className={styles.cabinMoving}>
+          <Cabin />
+          {/* Starts where the parked cabin sits, eases to a stop at each
+              station, and keeps its speed through the middle on each loop. */}
+          <animateMotion
+            path={CABLE}
+            dur="40s"
+            repeatCount="indefinite"
+            calcMode="spline"
+            keyPoints="0.53;0.9;0.1;0.53"
+            keyTimes="0;0.25;0.75;1"
+            keySplines="0.25 0.5 0.55 1;0.45 0 0.55 1;0.45 0 0.75 0.5"
+          />
+        </g>
+      )}
 
       {/* Valley floor and trees */}
       <path d="M380 480 Q 560 410 760 430 T 1100 420 L1180 480 Z" style={ink} />

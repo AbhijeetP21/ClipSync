@@ -940,6 +940,20 @@
   padding-block: 0.25rem;
 }
 
+/* A moving cabin (sign-in page) is swapped for the parked one when the
+   reader prefers reduced motion. */
+.cabinStill {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cabinMoving {
+    display: none;
+  }
+  .cabinStill {
+    display: inline;
+  }
+}
+
 .footerScene {
   display: block;
   position: relative;

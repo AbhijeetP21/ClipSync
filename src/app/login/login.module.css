@@ -1,0 +1,221 @@
+/* Sign-in page. Colour tokens (--paper, --ink, --accent, ...) and fonts come
+   from the landing page root set in ./layout.tsx. */
+
+.shell {
+  /* Keeps the scene's negative z-index inside this page, above the paper. */
+  isolation: isolate;
+  min-height: 100svh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+}
+
+.top {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 96rem;
+  margin-inline: auto;
+  padding: clamp(1rem, 2.4vw, 2.75rem) clamp(1.25rem, 3.8vw, 5rem) 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.brand {
+  font-family: var(--display);
+  font-weight: 740;
+  letter-spacing: -0.025em;
+  font-size: clamp(1.5rem, 1.1rem + 1.1vw, 2.125rem);
+  text-decoration: none;
+  transition: opacity 200ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .brand:hover {
+    opacity: 0.75;
+  }
+}
+
+.main {
+  display: grid;
+  place-items: center;
+  padding: clamp(1rem, 4vh, 3rem) var(--gutter) clamp(1rem, 3vh, 2rem);
+}
+
+.panel {
+  width: 100%;
+  max-width: 26rem;
+  display: grid;
+  gap: 1.25rem;
+}
+
+.intro,
+.sent {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.sent {
+  gap: 1.25rem;
+}
+
+.title {
+  font-family: var(--display);
+  font-weight: 740;
+  letter-spacing: -0.025em;
+  line-height: 1.04;
+  font-size: clamp(2rem, 4vw, 2.75rem);
+  text-wrap: balance;
+}
+
+.lede {
+  color: var(--muted);
+  text-wrap: pretty;
+}
+
+.address {
+  color: var(--ink);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.icon {
+  width: 1.15rem;
+  height: 1.15rem;
+  flex: none;
+}
+
+/* Google and "Use a different email": outlined, full width */
+.secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  width: 100%;
+  min-block-size: 3.125em;
+  padding: 0.75em 1.2em;
+  border: 1px solid var(--line-strong);
+  border-radius: 0.65em;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 200ms ease,
+    border-color 200ms ease,
+    transform 160ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .secondary:not(:disabled):hover {
+    border-color: var(--ink);
+    background: color-mix(in srgb, var(--surface) 88%, var(--ink));
+  }
+}
+
+.submit {
+  width: 100%;
+  gap: 0.6rem;
+}
+
+.secondary:disabled,
+.submit:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .secondary:not(:disabled):active {
+    transform: scale(0.97);
+  }
+}
+
+.divider {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 0.85rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.divider::before,
+.divider::after {
+  content: '';
+  height: 1px;
+  background: var(--line);
+}
+
+.form {
+  display: grid;
+  gap: 0.85rem;
+}
+
+.field {
+  display: grid;
+  gap: 0.4rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+/* 16px or more stops iPhones zooming into the field */
+.field input {
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 400;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 0.65em;
+  padding: 0.8rem 0.9rem;
+  transition: border-color 200ms ease;
+}
+
+.field input::placeholder {
+  color: var(--muted);
+  opacity: 0.8;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .field input:hover {
+    border-color: var(--ink);
+  }
+}
+
+.field input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.note {
+  color: var(--muted);
+  font-size: 0.9375rem;
+  text-align: center;
+}
+
+.error {
+  padding: 0.75rem 1rem;
+  border-radius: 0.65em;
+  border: 1px solid #e3a59b;
+  background: #fdeeea;
+  color: #8f1f12;
+  font-size: 0.9375rem;
+}
+
+:global(.dark) .error {
+  border-color: #7a3328;
+  background: #2e1714;
+  color: #ffc2b8;
+}
+
+/* Two classes so this wins over the homepage footer's own sizing.
+   The drawing is cropped from the top when the box is too short for its
+   width, so the height grows with the width (22vw keeps the stations,
+   cable and cabin in view with room to spare). The 36rem cap holds up to
+   about 2600px wide. The small negative margin tucks the empty sky under
+   the form's bottom spacing. */
+.shell .scene {
+  height: clamp(9rem, 22vw, 36rem);
+  margin-top: -1.5rem;
+}
