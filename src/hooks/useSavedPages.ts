@@ -13,7 +13,9 @@ export const useSavedPages = () => {
     if (!auth.user) return
 
     const fetchSavedPages = async () => {
-      setSavedPages({ isLoading: true })
+      // Data already in memory stays on screen while it refreshes.
+      const cached = useStore.getState().savedPages
+      if (cached.pages.length === 0 && cached.notes.length === 0) setSavedPages({ isLoading: true })
       
       // Fetch pages
       const { data: pages, error: pagesError } = await supabase
@@ -83,7 +85,16 @@ export const useSavedPages = () => {
     return data
   }
 
+  // Deletes the page; the database removes its notes (trashed ones too). Their
+  // files live in storage, outside the database, so they are removed here, after
+  // the page is gone, so a failure never leaves notes pointing at missing files.
   const deletePage = async (id: string) => {
+    const { data: files } = await supabase
+      .from('saved_notes')
+      .select('file_path')
+      .eq('page_id', id)
+      .not('file_path', 'is', null)
+
     const { error } = await supabase
       .from('saved_pages')
       .delete()
@@ -94,7 +105,14 @@ export const useSavedPages = () => {
       return false
     }
 
+    const paths = (files ?? []).map((f) => f.file_path).filter((p): p is string => !!p)
+    if (paths.length > 0) {
+      const { error: storageError } = await supabase.storage.from('clips-files').remove(paths)
+      if (storageError) console.error('Error removing page files:', storageError)
+    }
+
     removeSavedPage(id)
+    setSavedPages({ notes: useStore.getState().savedPages.notes.filter((n) => n.page_id !== id) })
     return true
   }
 
@@ -341,7 +359,11 @@ export const useSavedPages = () => {
 
   // Persist an absolute new ordering of notes (used by drag-and-drop reorder of
   // both single notes and whole batches).
+  // The screen updates first, so the dragged note stays where it was dropped;
+  // if saving fails, the old order comes back.
   const setNotePositions = async (orderedIds: string[]) => {
+    const previous = new Map(savedPages.notes.map((n) => [n.id, n.position]))
+    orderedIds.forEach((id, index) => updateSavedNote(id, { position: index }))
     const results = await Promise.all(
       orderedIds.map((id, index) =>
         supabase.from('saved_notes').update({ position: index }).eq('id', id)
@@ -350,9 +372,9 @@ export const useSavedPages = () => {
     const failed = results.find((r) => r.error)
     if (failed?.error) {
       console.error('Error reordering notes:', failed.error)
+      orderedIds.forEach((id) => updateSavedNote(id, { position: previous.get(id) ?? 0 }))
       return false
     }
-    orderedIds.forEach((id, index) => updateSavedNote(id, { position: index }))
     return true
   }
 
