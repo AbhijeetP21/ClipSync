@@ -1,14 +1,11 @@
 import Link from 'next/link'
-import { Bricolage_Grotesque, Public_Sans } from 'next/font/google'
 import styles from '@/components/landing/landing.module.css'
+import { displayFont, bodyFont } from '@/components/landing/fonts'
 import { HeroScene } from '@/components/landing/hero-scene'
 import { FooterScene } from '@/components/landing/footer-scene'
 import { SyncDemo } from '@/components/landing/sync-demo'
 import { RedirectIfSignedIn } from '@/components/landing/redirect-if-signed-in'
 import { ThemeSwitch } from '@/components/landing/theme-switch'
-
-const display = Bricolage_Grotesque({ subsets: ['latin'], variable: '--font-display' })
-const body = Public_Sans({ subsets: ['latin'], variable: '--font-body' })
 
 const REPO_URL = 'https://github.com/AbhijeetP21/ClipSync'
 
@@ -35,7 +32,7 @@ function PdfGlyph({ className }: { className?: string }) {
 
 export default function Home() {
   return (
-    <div className={`${styles.page} ${display.variable} ${body.variable}`}>
+    <div className={`${styles.page} ${displayFont.variable} ${bodyFont.variable}`}>
       <RedirectIfSignedIn />
 
       {/* 1. Opening */}
