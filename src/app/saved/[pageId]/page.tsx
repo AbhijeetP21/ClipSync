@@ -17,7 +17,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
-import { ClipInput } from '@/components/clip-input'
+import { ClipComposer } from '@/components/clip-composer'
 import { ClipCard } from '@/components/clip-card'
 import { ClipBatchCard } from '@/components/clip-batch-card'
 import {
@@ -263,9 +263,9 @@ export default function SavedPage() {
   }
 
   return (
-    <div className="flex-1 flex flex-col">
+    <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col">
       {/* Header */}
-      <div className="flex flex-col gap-3 p-4 pl-16 border-b sm:flex-row sm:items-center sm:justify-between md:pl-4">
+      <div className="flex flex-col gap-3 p-4 border-b sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center space-x-4">
           <h1 className="text-2xl font-bold">
             {currentPage.emoji} {currentPage.name}
@@ -297,14 +297,16 @@ export default function SavedPage() {
         <>
           <Separator />
           <div className="p-4">
-            <ClipInput onAddClip={handleAddNote} onAddFiles={handleAddNoteFiles} />
+            <ClipComposer onAddClip={handleAddNote} onAddFiles={handleAddNoteFiles} placeholder="Paste or type a note…" autoFocus />
           </div>
           <Separator />
         </>
       )}
 
       {/* Notes List */}
-      <ScrollArea className="flex-1">
+      {/* Radix wraps the content in a display:table div that will not shrink
+          below its widest child, which pushed cards off narrow screens. */}
+      <ScrollArea className="flex-1 [&_[data-radix-scroll-area-viewport]>div]:!block">
         <div className="p-4">
           {pageNotes.length === 0 ? (
             <div className="text-center py-12 text-muted-foreground">
@@ -330,7 +332,6 @@ export default function SavedPage() {
                           <ClipCard
                             clip={group.item}
                             onDelete={() => handleDeleteNote(group.item.id)}
-                            onSave={() => {}}
                             onToggleCollapse={() => handleToggleCollapse(group.item.id)}
                           />
                         )}

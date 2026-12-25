@@ -1,19 +1,34 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useStore } from '@/lib/store'
 import { supabase } from '@/lib/supabase'
-import { subscribeToClips } from '@/lib/realtime'
+import { subscribeToClips, type SyncStatus } from '@/lib/realtime'
 import { uploadClipFile } from '@/lib/storage'
 import { Clip, ClipType } from '@/types'
+
+// Ids of clips created in this tab. The id is made here before the insert, so
+// the realtime echo of our own insert is never mistaken for a clip that
+// arrived from another device.
+const localClipIds = new Set<string>()
+export const isLocalClip = (id: string) => localClipIds.has(id)
+
+const newClipId = () => {
+  const id = crypto.randomUUID()
+  localClipIds.add(id)
+  return id
+}
 
 export const useClips = () => {
   const { clips, setClips, addClip, removeClip, updateClip } = useStore()
   const { auth } = useStore()
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('connecting')
 
   useEffect(() => {
     if (!auth.user) return
 
     const fetchClips = async () => {
-      setClips({ isLoading: true })
+      // Clips already in memory (coming back from another page) stay on
+      // screen while they refresh, instead of flashing a loading state.
+      if (useStore.getState().clips.clips.length === 0) setClips({ isLoading: true })
       const { data, error } = await supabase
         .from('clips')
         .select('*')
@@ -35,10 +50,19 @@ export const useClips = () => {
     fetchClips()
 
     // Subscribe to realtime changes
-    const channel = subscribeToClips(auth.user.id)
+    const channel = subscribeToClips(auth.user.id, setSyncStatus)
+
+    // The browser knows when the network drops before the socket does.
+    const goOffline = () => setSyncStatus('offline')
+    const goOnline = () => setSyncStatus('reconnecting')
+    window.addEventListener('offline', goOffline)
+    window.addEventListener('online', goOnline)
+    if (!navigator.onLine) goOffline()
 
     return () => {
       channel.unsubscribe()
+      window.removeEventListener('offline', goOffline)
+      window.removeEventListener('online', goOnline)
     }
   }, [auth.user, setClips])
 
@@ -49,6 +73,7 @@ export const useClips = () => {
       .from('clips')
       .insert({
         ...clipData,
+        id: newClipId(),
         user_id: auth.user.id,
         created_at: new Date().toISOString(),
         date_bucket: new Date().toISOString().split('T')[0],
@@ -119,6 +144,7 @@ export const useClips = () => {
       const uploaded = await uploadClipFile(file)
       if (!uploaded) continue
       rows.push({
+        id: newClipId(),
         user_id: auth.user.id,
         type,
         file_path: uploaded.file_path,
@@ -228,6 +254,7 @@ export const useClips = () => {
 
   return {
     ...clips,
+    syncStatus,
     createClip,
     createFileClips,
     deleteClip,

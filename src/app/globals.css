@@ -3,48 +3,63 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --radius: 0.5rem;
-  --background: 0 0% 100%;
-  --foreground: 222.2 84% 4.9%;
+  /* The app uses the homepage palette: paper, ink and one orange accent.
+     Values are HSL channels; the hex each one comes from is noted. */
+  --radius: 0.75rem;
+  --background: 48 18.5% 94.7%; /* #f4f3ef paper */
+  --foreground: 223.8 44.8% 11.4%; /* #10172a ink */
   --card: 0 0% 100%;
-  --card-foreground: 222.2 84% 4.9%;
+  --card-foreground: 223.8 44.8% 11.4%;
   --popover: 0 0% 100%;
-  --popover-foreground: 222.2 84% 4.9%;
-  --primary: 222.2 47.4% 11.2%;
-  --primary-foreground: 210 40% 98%;
-  --secondary: 210 40% 96.1%;
-  --secondary-foreground: 222.2 47.4% 11.2%;
-  --muted: 210 40% 96.1%;
-  --muted-foreground: 215.4 16.3% 46.9%;
-  --accent: 210 40% 96.1%;
-  --accent-foreground: 222.2 47.4% 11.2%;
-  --destructive: 0 84.2% 60.2%;
-  --destructive-foreground: 210 40% 98%;
-  --border: 214.3 31.8% 91.4%;
-  --input: 214.3 31.8% 91.4%;
-  --ring: 222.2 84% 4.9%;
+  --popover-foreground: 223.8 44.8% 11.4%;
+  --primary: 223.8 44.8% 11.4%;
+  --primary-foreground: 48 18.5% 94.7%;
+  --secondary: 60 5.3% 88.8%; /* #e4e4e1 */
+  --secondary-foreground: 223.8 44.8% 11.4%;
+  --muted: 60 5.3% 88.8%;
+  --muted-foreground: 222.9 15.9% 34.5%; /* #4a5266 */
+  --accent: 40 4.9% 88%; /* #e2e1df, hover fill */
+  --accent-foreground: 223.8 44.8% 11.4%;
+  --destructive: 4.2 76.5% 40%; /* #b42318 */
+  --destructive-foreground: 0 0% 100%;
+  --danger-text: 4.2 76.5% 40%; /* red for text on cards */
+  --border: 60 1.1% 82.9%; /* #d4d4d3 */
+  --input: 225 2.7% 71.4%; /* #b4b5b8 */
+  --ring: 223.8 44.8% 11.4%;
+  --brand: 15 80% 45.1%; /* #cf4517 orange accent */
+  --brand-soft: 19.4 70.8% 90.6%; /* #f8e1d6 */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 .dark {
-  --background: 222.2 84% 4.9%;
-  --foreground: 210 40% 98%;
-  --card: 222.2 84% 4.9%;
-  --card-foreground: 210 40% 98%;
-  --popover: 222.2 84% 4.9%;
-  --popover-foreground: 210 40% 98%;
-  --primary: 210 40% 98%;
-  --primary-foreground: 222.2 47.4% 11.2%;
-  --secondary: 217.2 32.6% 17.5%;
-  --secondary-foreground: 210 40% 98%;
-  --muted: 217.2 32.6% 17.5%;
-  --muted-foreground: 215 20.2% 65.1%;
-  --accent: 217.2 32.6% 17.5%;
-  --accent-foreground: 210 40% 98%;
-  --destructive: 0 62.8% 30.6%;
-  --destructive-foreground: 210 40% 98%;
-  --border: 217.2 32.6% 17.5%;
-  --input: 217.2 32.6% 17.5%;
-  --ring: 212.7 26.8% 83.9%;
+  --background: 218.6 35% 7.8%; /* #0d121b */
+  --foreground: 45 16.7% 90.6%; /* #ebe9e3 */
+  --card: 219 31.2% 12.5%; /* #161d2a */
+  --card-foreground: 45 16.7% 90.6%;
+  --popover: 219 31.2% 12.5%;
+  --popover-foreground: 45 16.7% 90.6%;
+  --primary: 45 16.7% 90.6%;
+  --primary-foreground: 218.6 35% 7.8%;
+  --secondary: 218.2 24.4% 17.6%; /* #222a38 */
+  --secondary-foreground: 45 16.7% 90.6%;
+  --muted: 218.2 24.4% 17.6%;
+  --muted-foreground: 220 11.4% 69%; /* #a7adb9 */
+  --accent: 216.9 25.5% 20%; /* #263040, hover fill */
+  --accent-foreground: 45 16.7% 90.6%;
+  --destructive: 3.4 59.5% 50.4%; /* #cc3d35, 4.9:1 with white */
+  --destructive-foreground: 0 0% 100%;
+  --danger-text: 3.8 86.5% 68%; /* #f47067, 5.9:1 on cards */
+  --border: 220 22.2% 21.2%; /* #2a3242 */
+  --input: 220 18.1% 29.2%; /* #3d4658 */
+  --ring: 45 16.7% 90.6%;
+  --brand: 16.2 100% 65.1%; /* #ff7d4d */
+  --brand-soft: 15.9 40.5% 16.5%; /* #3b2219 */
+}
+
+/* Fonts come from next/font variables set on <html> in the root layout. */
+@theme {
+  --font-sans: var(--font-body), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-display), ui-sans-serif, system-ui, sans-serif;
 }
 
 @theme inline {
@@ -67,6 +82,9 @@
   --color-border: hsl(var(--border));
   --color-input: hsl(var(--input));
   --color-ring: hsl(var(--ring));
+  --color-danger-text: hsl(var(--danger-text));
+  --color-brand: hsl(var(--brand));
+  --color-brand-soft: hsl(var(--brand-soft));
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -80,4 +98,54 @@
     background-color: hsl(var(--background));
     color: hsl(var(--foreground));
   }
+  /* Links and buttons get a visible keyboard focus ring everywhere. */
+  :where(a, button, [role='button'], summary):focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+}
+
+/* Menus and popovers grow from their trigger. Movement is dropped for people
+   who prefer reduced motion; the fade stays. */
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.pop-in {
+  animation: pop-in 160ms var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pop-in {
+    animation-name: fade-in;
+  }
+}
+
+/* Press feedback for buttons: a slight shrink while held. */
+.press {
+  transition-property: color, background-color, border-color, opacity, box-shadow, transform;
+  transition-duration: 200ms, 200ms, 200ms, 200ms, 200ms, 160ms;
+  transition-timing-function: ease, ease, ease, ease, ease, var(--ease-out);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .press:not(:disabled):active {
+    transform: scale(0.97);
+  }
+}
+
+/* A clip that just arrived from another device glows orange, then settles. */
+@keyframes arrived {
+  from {
+    box-shadow: 0 0 0 2px hsl(var(--brand)), 0 0 0 7px hsl(var(--brand) / 0.18);
+    border-color: hsl(var(--brand));
+  }
+}
+.arrived {
+  animation: arrived 2.4s ease-out;
 }

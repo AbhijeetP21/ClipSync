@@ -74,29 +74,19 @@ In the Supabase dashboard, open the SQL Editor and run the migrations in order:
 1. `supabase/migrations/001_initial_schema.sql` - creates the `config`, `clips`, `saved_pages`, and `saved_notes` tables with Row Level Security and policies
 2. `supabase/migrations/002_cleanup_function.sql` - creates optional cleanup helper functions
 3. `supabase/migrations/003_trash_bin.sql` - adds the `deleted_at` column used by the saved-notes trash bin
+4. `supabase/migrations/004_batch_groups.sql` - adds the `group_id` column that keeps files uploaded together on one card
+5. `supabase/migrations/005_storage_policies.sql` - creates the private `clips-files` storage bucket with per-user access policies, and removes the unused `config` table
+6. `supabase/migrations/006_realtime_publication.sql` - turns on Realtime for the `clips` and `saved_notes` tables
 
-### 4. Set up storage
+Check that the SQL Editor is open on the right project before you run anything: the project id in its address must match the one in `NEXT_PUBLIC_SUPABASE_URL`.
 
-1. Go to Storage and create a new bucket named `clips-files`. Keep it private.
-2. In the SQL Editor, add the access policies:
+### 4. Check storage
 
-```sql
-create policy "Users can upload files"
-on storage.objects for insert
-with check (bucket_id = 'clips-files' and auth.uid() = owner);
+Migration 005 creates the `clips-files` bucket and its policies. In Storage, confirm the bucket exists and is private.
 
-create policy "Users can read their files"
-on storage.objects for select
-using (bucket_id = 'clips-files' and auth.uid() = owner);
+### 5. Check Realtime
 
-create policy "Users can delete their files"
-on storage.objects for delete
-using (bucket_id = 'clips-files' and auth.uid() = owner);
-```
-
-### 5. Enable Realtime
-
-In Database, open Publications and enable the `supabase_realtime` publication for the `clips` and `saved_notes` tables.
+Migration 006 turns on live sync. To confirm it, open Database, then Publications, then `supabase_realtime`: `clips` and `saved_notes` should both be on. In the app, the status next to the Clipboard heading reads "Live" when it works and "Not live" when Supabase refuses the subscription.
 
 ### 6. Configure authentication
 

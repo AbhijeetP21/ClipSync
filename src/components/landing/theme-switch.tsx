@@ -5,7 +5,7 @@ import { Icons } from '@/components/icons'
 import styles from './landing.module.css'
 
 // System / Light / Dark switch for the public pages. It shares the app's saved
-// theme (the sidebar toggle uses the same store), so a choice made in either
+// theme (the app's account menu uses the same store), so a choice made in either
 // place carries over.
 const OPTIONS = [
   { value: 'system', label: 'Use device theme', Icon: Icons.monitor },

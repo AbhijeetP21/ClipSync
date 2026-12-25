@@ -1,273 +1,429 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { useClips } from '@/hooks/useClips'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { toast as sonnerToast } from 'sonner'
+import { ClipboardPaste, FileUp, Search, X } from 'lucide-react'
+import { useClips, isLocalClip } from '@/hooks/useClips'
 import { useSavedPages } from '@/hooks/useSavedPages'
-import { ClipInput } from '@/components/clip-input'
+import { useToast } from '@/hooks/use-toast'
+import { ClipComposer } from '@/components/clip-composer'
 import { ClipCard } from '@/components/clip-card'
 import { ClipBatchCard } from '@/components/clip-batch-card'
-import { Button } from '@/components/ui/button'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import { Separator } from '@/components/ui/separator'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { useToast } from '@/hooks/use-toast'
-import { Icons } from '@/components/icons'
+import { LiveStatus } from '@/components/live-status'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { groupItems } from '@/lib/group-clips'
-import { Clip, ClipType, SavedNote } from '@/types'
+import { namePastedImage, sortFiles } from '@/lib/clip-files'
+import { scheduleDelete, usePendingDeletes, UNDO_MS } from '@/lib/pending-deletes'
+import { cn } from '@/lib/utils'
+import { Clip, ClipFormData, ClipType, SavedNote } from '@/types'
+
+type Filter = 'all' | ClipType
+
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'text', label: 'Text' },
+  { value: 'code', label: 'Code' },
+  { value: 'image', label: 'Images' },
+  { value: 'pdf', label: 'PDFs' },
+]
+
+// Group by the reader's own calendar day (not the UTC date stored with a clip).
+function dayKey(iso: string) {
+  const d = new Date(iso)
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+}
+
+function dayLabel(iso: string) {
+  const d = new Date(iso)
+  const today = new Date()
+  const yesterday = new Date()
+  yesterday.setDate(today.getDate() - 1)
+  if (d.toDateString() === today.toDateString()) return 'Today'
+  if (d.toDateString() === yesterday.toDateString()) return 'Yesterday'
+  return d.toLocaleDateString(undefined, {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    ...(d.getFullYear() !== today.getFullYear() && { year: 'numeric' }),
+  })
+}
+
+function matches(clip: Clip, query: string) {
+  if (!query) return true
+  const q = query.toLowerCase()
+  return [clip.content, clip.file_name, clip.language].some((v) => v?.toLowerCase().includes(q))
+}
 
 export default function ClipboardPage() {
-  const {
-    getClipsByDate,
-    createClip,
-    createFileClips,
-    deleteClip,
-    deleteClips,
-    toggleClipCollapse,
-    saveClipsToPage,
-  } = useClips()
+  const { clips, isLoading, error, syncStatus, createClip, createFileClips, deleteClips, saveClipsToPage } = useClips()
   const { pages } = useSavedPages()
   const { toast } = useToast()
-  const [isInputExpanded, setIsInputExpanded] = useState(false)
+  const hiddenIds = usePendingDeletes((s) => s.ids)
+  const reduceMotion = useReducedMotion()
+
+  const [filter, setFilter] = useState<Filter>('all')
+  const [query, setQuery] = useState('')
   const [saveClipIds, setSaveClipIds] = useState<string[] | null>(null)
+  const [dragging, setDragging] = useState(false)
 
-  const handleAddClip = async (clipData: any) => {
-    const result = await createClip(clipData)
-    if (result) {
-      toast({ title: 'Clip Added', description: 'Your clip has been added to the clipboard.' })
-      setIsInputExpanded(false)
-    } else {
-      toast({
-        title: 'Error',
-        description: 'Failed to add clip. Please try again.',
-        variant: 'destructive',
-      })
+  // Clips present at first load don't animate in; later ones do, and the ones
+  // made on another device also get the orange "arrived" glow.
+  const knownIds = useRef<Set<string> | null>(null)
+  if (knownIds.current === null && !isLoading) {
+    knownIds.current = new Set(clips.map((c) => c.id))
+  }
+  const isNew = (id: string) => knownIds.current !== null && !knownIds.current.has(id)
+
+  // ---- adding ------------------------------------------------------------
+  const handleAddClip = async (data: ClipFormData) => {
+    const created = await createClip({ ...data, collapsed: false })
+    if (!created) {
+      toast({ title: 'The clip was not added', description: 'Check your connection and try again.', variant: 'destructive' })
+      return false
     }
+    return true
   }
 
-  const handleAddFiles = async (files: File[], type: ClipType) => {
-    const created = await createFileClips(files, type)
-    if (created.length > 0) {
-      toast({
-        title: created.length > 1 ? `Added ${created.length} files` : 'File added',
-        description: `Your ${type}${created.length > 1 ? 's' : ''} ${
-          created.length > 1 ? 'have' : 'has'
-        } been added.`,
-      })
-      setIsInputExpanded(false)
-    } else {
-      toast({ title: 'Upload failed', description: 'Please try again.', variant: 'destructive' })
-    }
-  }
+  const handleAddFiles = useCallback(
+    async (files: File[], type: ClipType) => {
+      const created = await createFileClips(files, type)
+      if (created.length < files.length) {
+        toast({
+          title: created.length === 0 ? 'Upload failed' : `${files.length - created.length} of ${files.length} files failed`,
+          description: 'Check your connection and try again.',
+          variant: 'destructive',
+        })
+      }
+      return created
+    },
+    [createFileClips, toast]
+  )
 
-  const handleDeleteClip = async (id: string) => {
-    const success = await deleteClip(id)
-    if (success) {
-      toast({ title: 'Clip Deleted', description: 'Your clip has been deleted.' })
-    } else {
-      toast({ title: 'Error', description: 'Failed to delete clip.', variant: 'destructive' })
-    }
-  }
+  const addFileList = useCallback(
+    async (list: Iterable<File>) => {
+      const { images, pdfs, notes } = sortFiles(list)
+      notes.forEach((note) => toast({ title: 'Some files were skipped', description: note }))
+      if (images.length > 0) await handleAddFiles(images, 'image')
+      if (pdfs.length > 0) await handleAddFiles(pdfs, 'pdf')
+    },
+    [handleAddFiles, toast]
+  )
 
-  const handleDeleteMany = async (ids: string[]) => {
-    const success = await deleteClips(ids)
-    if (success) {
-      toast({ title: 'Deleted', description: `Removed ${ids.length} item${ids.length > 1 ? 's' : ''}.` })
-    } else {
-      toast({ title: 'Error', description: 'Failed to delete.', variant: 'destructive' })
-    }
-  }
-
-  const handleToggleCollapse = async (id: string) => {
-    await toggleClipCollapse(id)
-  }
-
-  const handleSaveClip = (clip: Clip | SavedNote) => setSaveClipIds([clip.id])
-  const handleSaveMany = (items: (Clip | SavedNote)[]) => setSaveClipIds(items.map((i) => i.id))
-
-  const handleConfirmSave = async (pageId: string) => {
-    if (!saveClipIds) return
-    const result = await saveClipsToPage(saveClipIds, pageId)
-    if (result) {
-      toast({
-        title: 'Saved',
-        description: `Saved ${saveClipIds.length} item${saveClipIds.length > 1 ? 's' : ''} to your page.`,
-      })
-    } else {
-      toast({ title: 'Error', description: 'Failed to save.', variant: 'destructive' })
-    }
-    setSaveClipIds(null)
-  }
-
-  // Paste-to-add: paste image(s) from your device clipboard to create image
-  // clips; paste text to create a text clip (unless you are typing in a field).
+  // Paste anywhere: images become image clips; text becomes a clip unless the
+  // user is typing in a field (the add box handles its own paste).
   useEffect(() => {
     const onPaste = async (e: ClipboardEvent) => {
-      const items = e.clipboardData?.items
-      if (!items) return
-
-      const images: File[] = []
-      for (const item of Array.from(items)) {
-        if (item.kind === 'file' && item.type.startsWith('image/')) {
-          const file = item.getAsFile()
-          if (file) {
-            const named =
-              file.name && file.name !== 'image.png'
-                ? file
-                : new File([file], `pasted-${Date.now()}-${images.length}.png`, {
-                    type: file.type || 'image/png',
-                  })
-            images.push(named)
-          }
-        }
-      }
+      const items = Array.from(e.clipboardData?.items ?? [])
+      const images = items
+        .filter((i) => i.kind === 'file' && i.type.startsWith('image/'))
+        .map((i) => i.getAsFile())
+        .filter((f): f is File => !!f)
+        .map(namePastedImage)
 
       if (images.length > 0) {
         e.preventDefault()
-        const created = await createFileClips(images.slice(0, 10), 'image')
-        if (created.length > 0) {
-          toast({
-            title: created.length > 1 ? `Pasted ${created.length} images` : 'Image pasted',
-            description: 'Added to your clipboard.',
-          })
-        }
+        await addFileList(images)
         return
       }
 
-      // Text paste only when not typing in an editable element.
       const target = e.target as HTMLElement | null
-      const editing =
-        !!target &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
-      if (editing) return
-
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
       const text = e.clipboardData?.getData('text/plain')?.trim()
-      if (text) {
-        e.preventDefault()
-        const created = await createClip({ type: 'text', content: text, collapsed: false })
-        if (created) {
-          toast({ title: 'Text pasted', description: 'Added as a clip.' })
-        }
-      }
+      if (!text) return
+      e.preventDefault()
+      const created = await createClip({ type: 'text', content: text, collapsed: false })
+      if (!created) toast({ title: 'The paste was not added', description: 'Try again.', variant: 'destructive' })
     }
-
     window.addEventListener('paste', onPaste)
     return () => window.removeEventListener('paste', onPaste)
-  }, [createFileClips, createClip, toast])
+  }, [addFileList, createClip, toast])
 
-  const formatDate = (dateString: string) => {
-    const date = new Date(dateString)
-    const today = new Date()
-    const yesterday = new Date(today)
-    yesterday.setDate(yesterday.getDate() - 1)
+  // Drop files anywhere on the page.
+  useEffect(() => {
+    let depth = 0
+    const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files')
+    const onEnter = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      depth++
+      setDragging(true)
+    }
+    const onLeave = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      depth = Math.max(0, depth - 1)
+      if (depth === 0) setDragging(false)
+    }
+    const onOver = (e: DragEvent) => {
+      if (hasFiles(e)) e.preventDefault()
+    }
+    const onDrop = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      depth = 0
+      setDragging(false)
+      if (e.dataTransfer?.files.length) addFileList(e.dataTransfer.files)
+    }
+    window.addEventListener('dragenter', onEnter)
+    window.addEventListener('dragleave', onLeave)
+    window.addEventListener('dragover', onOver)
+    window.addEventListener('drop', onDrop)
+    return () => {
+      window.removeEventListener('dragenter', onEnter)
+      window.removeEventListener('dragleave', onLeave)
+      window.removeEventListener('dragover', onOver)
+      window.removeEventListener('drop', onDrop)
+    }
+  }, [addFileList])
 
-    if (date.toDateString() === today.toDateString()) return 'Today'
-    if (date.toDateString() === yesterday.toDateString()) return 'Yesterday'
-    return date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
+  // ---- deleting, with undo ---------------------------------------------
+  const handleDelete = (ids: string[]) => {
+    const undo = scheduleDelete(ids, async (doomed) => {
+      const ok = await deleteClips(doomed)
+      if (!ok) toast({ title: 'Delete failed', description: 'The clip is back. Try again.', variant: 'destructive' })
+    })
+    sonnerToast(ids.length === 1 ? 'Clip deleted' : `${ids.length} clips deleted`, {
+      duration: UNDO_MS,
+      action: { label: 'Undo', onClick: undo },
+    })
   }
 
-  const groupedClips = getClipsByDate()
+  // ---- saving to a page -------------------------------------------------
+  const handleConfirmSave = async (pageId: string) => {
+    if (!saveClipIds) return
+    const page = pages.find((p) => p.id === pageId)
+    const result = await saveClipsToPage(saveClipIds, pageId)
+    toast(
+      result
+        ? { title: `Saved to ${page?.name ?? 'your page'}`, description: `${saveClipIds.length === 1 ? 'The clip stays' : 'The clips stay'} here too.` }
+        : { title: 'Not saved', description: 'Something went wrong. Try again.', variant: 'destructive' }
+    )
+    setSaveClipIds(null)
+  }
+
+  // ---- what to show -----------------------------------------------------
+  const visible = useMemo(() => clips.filter((c) => !hiddenIds.has(c.id)), [clips, hiddenIds])
+  const counts = useMemo(() => {
+    const c: Record<Filter, number> = { all: visible.length, text: 0, code: 0, image: 0, pdf: 0 }
+    visible.forEach((clip) => c[clip.type]++)
+    return c
+  }, [visible])
+  const shown = useMemo(
+    () => visible.filter((c) => (filter === 'all' || c.type === filter) && matches(c, query.trim())),
+    [visible, filter, query]
+  )
+  const days = useMemo(() => {
+    const map = new Map<string, Clip[]>()
+    shown.forEach((clip) => {
+      const key = dayKey(clip.created_at)
+      if (!map.has(key)) map.set(key, [])
+      map.get(key)!.push(clip)
+    })
+    return Array.from(map.values())
+  }, [shown])
+
+  const enter = reduceMotion ? { opacity: 0 } : { opacity: 0, y: -10, scale: 0.98 }
 
   return (
-    <div className="flex-1 flex flex-col">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 p-4 pl-16 border-b md:pl-4">
-        <div className="flex items-center space-x-4">
-          <h1 className="text-2xl font-bold">Clipboard</h1>
-          <div className="flex items-center space-x-2 text-sm text-muted-foreground">
-            <span>Live sync enabled</span>
-          </div>
+    <div className="mx-auto w-full max-w-4xl px-4 pb-24 pt-6 sm:px-6 sm:pt-10">
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+        <h1 className="font-heading text-3xl font-bold tracking-tight sm:text-4xl">Clipboard</h1>
+        <div className="flex items-center gap-3 text-sm text-muted-foreground">
+          {!isLoading && visible.length > 0 && (
+            <span>
+              {visible.length} {visible.length === 1 ? 'clip' : 'clips'}
+            </span>
+          )}
+          <LiveStatus status={syncStatus} />
         </div>
-        <Button variant="ghost" onClick={() => setIsInputExpanded(!isInputExpanded)}>
-          <Icons.plus className="mr-2 h-4 w-4" />
-          Add Clip
-        </Button>
       </div>
 
-      {/* Clip Input */}
-      {isInputExpanded && (
-        <>
-          <Separator />
-          <div className="p-4">
-            <ClipInput onAddClip={handleAddClip} onAddFiles={handleAddFiles} />
+      <ClipComposer onAddClip={handleAddClip} onAddFiles={handleAddFiles} />
+
+      {visible.length > 0 && (
+        <div className="mt-6 flex flex-wrap items-center gap-2">
+          <div role="group" aria-label="Show" className="flex flex-wrap gap-1.5">
+            {FILTERS.filter((f) => f.value === 'all' || counts[f.value] > 0).map((f) => (
+              <button
+                key={f.value}
+                type="button"
+                aria-pressed={filter === f.value}
+                onClick={() => setFilter(f.value)}
+                className={cn(
+                  'press flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium',
+                  filter === f.value
+                    ? 'border-foreground bg-foreground text-background'
+                    : 'bg-card text-muted-foreground hover:border-foreground/40 hover:text-foreground'
+                )}
+              >
+                {f.label}
+                <span className={cn('tabular-nums', filter === f.value ? 'opacity-70' : 'opacity-60')}>{counts[f.value]}</span>
+              </button>
+            ))}
           </div>
-          <Separator />
-        </>
+          <label className="relative ml-auto w-full sm:w-64">
+            <span className="sr-only">Search clips</span>
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search clips"
+              className="h-10 w-full rounded-full border bg-card pl-9 pr-9 text-base outline-none transition-colors placeholder:text-muted-foreground hover:border-foreground/40 focus-visible:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring/20 sm:text-sm [&::-webkit-search-cancel-button]:hidden"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                aria-label="Clear search"
+                className="absolute right-1.5 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+          </label>
+        </div>
       )}
 
-      {/* Clips List */}
-      <ScrollArea className="flex-1">
-        <div className="p-4 space-y-6">
-          {groupedClips.length === 0 ? (
-            <div className="text-center py-12 text-muted-foreground">
-              <Icons.clipboard className="mx-auto h-12 w-12 mb-4 opacity-50" />
-              <p className="text-lg">Nothing copied yet today 📋</p>
-              <p className="text-sm">Start adding clips to see them appear here.</p>
-            </div>
-          ) : (
-            groupedClips.map(([date, dateClips]) => (
-              <div key={date} className="space-y-4">
-                <h2 className="text-lg font-semibold text-muted-foreground">{formatDate(date)}</h2>
-                <div className="grid grid-cols-1 gap-4">
-                  {groupItems(dateClips as Clip[]).map((group) =>
-                    group.kind === 'batch' ? (
-                      <ClipBatchCard
-                        key={group.key}
-                        items={group.items}
-                        onDelete={handleDeleteMany}
-                        onSave={handleSaveMany}
-                      />
-                    ) : (
-                      <ClipCard
-                        key={group.key}
-                        clip={group.item}
-                        onDelete={() => handleDeleteClip(group.item.id)}
-                        onSave={() => handleSaveClip(group.item)}
-                        onToggleCollapse={() => handleToggleCollapse(group.item.id)}
-                      />
-                    )
-                  )}
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </ScrollArea>
+      <div className="mt-6">
+        {isLoading ? (
+          <div className="space-y-3" aria-label="Loading clips" role="status">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="h-28 animate-pulse rounded-2xl border bg-card" />
+            ))}
+          </div>
+        ) : error ? (
+          <div className="rounded-2xl border border-dashed px-6 py-12 text-center">
+            <p className="font-heading text-xl font-bold">Your clips could not load</p>
+            <p className="mt-1 text-muted-foreground">{error}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="press mt-4 h-10 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground"
+            >
+              Try again
+            </button>
+          </div>
+        ) : visible.length === 0 ? (
+          <div className="rounded-2xl border border-dashed px-6 py-12 text-center sm:py-16">
+            <ClipboardPaste className="mx-auto h-9 w-9 text-brand" aria-hidden="true" />
+            <p className="mt-4 font-heading text-2xl font-bold tracking-tight">Nothing here yet</p>
+            <p className="mx-auto mt-2 max-w-md text-muted-foreground">
+              Type in the box above, paste anywhere on this page, or drop in images and PDFs. Anything you add on
+              another device signed in to this account shows up here too.
+            </p>
+          </div>
+        ) : shown.length === 0 ? (
+          <div className="rounded-2xl border border-dashed px-6 py-12 text-center">
+            <p className="font-heading text-xl font-bold">No clips match</p>
+            <p className="mt-1 text-muted-foreground">
+              {query.trim() ? `Nothing ${filter === 'all' ? '' : `in ${FILTERS.find((f) => f.value === filter)?.label} `}contains "${query.trim()}".` : 'Try another filter.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setFilter('all')
+                setQuery('')
+              }}
+              className="press mt-4 h-10 rounded-full border bg-card px-4 text-sm font-semibold hover:bg-accent"
+            >
+              Show all clips
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-8">
+            {days.map((dayClips) => (
+              <section key={dayKey(dayClips[0].created_at)} aria-label={dayLabel(dayClips[0].created_at)}>
+                <h2 className="sticky top-16 z-10 -mx-1 mb-3 bg-background/90 px-1 py-2 font-heading text-lg font-bold tracking-tight backdrop-blur">
+                  {dayLabel(dayClips[0].created_at)}
+                </h2>
+                <ul className="space-y-3">
+                  <AnimatePresence initial={false} mode="popLayout">
+                    {groupItems(dayClips).map((group) => {
+                      const ids = group.kind === 'batch' ? group.items.map((i) => i.id) : [group.item.id]
+                      const fresh = isNew(ids[0])
+                      const arrived = fresh && !isLocalClip(ids[0])
+                      return (
+                        <motion.li
+                          key={group.key}
+                          layout={reduceMotion ? false : 'position'}
+                          initial={fresh ? enter : false}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.98, transition: { duration: 0.15 } }}
+                          transition={{ type: 'spring', duration: 0.4, bounce: 0 }}
+                        >
+                          {group.kind === 'batch' ? (
+                            <ClipBatchCard
+                              items={group.items}
+                              highlight={arrived}
+                              onDelete={handleDelete}
+                              onSave={(items: (Clip | SavedNote)[]) => setSaveClipIds(items.map((i) => i.id))}
+                            />
+                          ) : (
+                            <ClipCard
+                              clip={group.item}
+                              highlight={arrived}
+                              onDelete={() => handleDelete([group.item.id])}
+                              onSave={() => setSaveClipIds([group.item.id])}
+                            />
+                          )}
+                        </motion.li>
+                      )
+                    })}
+                  </AnimatePresence>
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
+      </div>
 
-      {/* Save-to-page picker */}
+      {/* Drop files anywhere */}
+      {dragging && (
+        <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-background/80 p-6 backdrop-blur-sm">
+          <div className="pop-in rounded-3xl border-2 border-dashed border-brand bg-card px-10 py-12 text-center shadow-lg">
+            <FileUp className="mx-auto h-10 w-10 text-brand" aria-hidden="true" />
+            <p className="mt-3 font-heading text-2xl font-bold">Drop to add</p>
+            <p className="mt-1 text-muted-foreground">Images and PDFs, up to 10 MB each</p>
+          </div>
+        </div>
+      )}
+
+      {/* Save to a page */}
       <Dialog open={saveClipIds !== null} onOpenChange={(open) => !open && setSaveClipIds(null)}>
-        <DialogContent>
+        <DialogContent className="rounded-2xl">
           <DialogHeader>
-            <DialogTitle>Save to page</DialogTitle>
+            <DialogTitle className="font-heading text-xl">Save to a page</DialogTitle>
             <DialogDescription>
-              Choose a saved page for{' '}
-              {saveClipIds && saveClipIds.length > 1 ? `these ${saveClipIds.length} items` : 'this clip'}.
+              Saved clips are kept until you delete them, and deleted notes wait in the trash for 7 days.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-2 py-2">
-            {pages.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                You have no saved pages yet. Create one on the Saved tab first.
-              </p>
-            ) : (
-              pages.map((page) => (
-                <Button
-                  key={page.id}
-                  variant="outline"
-                  className="w-full justify-start"
-                  onClick={() => handleConfirmSave(page.id)}
-                >
-                  <span className="mr-2 text-lg">{page.emoji}</span>
-                  {page.name}
-                </Button>
-              ))
-            )}
-          </div>
+          {pages.length === 0 ? (
+            <p className="text-muted-foreground">
+              You have no pages yet.{' '}
+              <Link href="/saved" className="font-medium text-foreground underline underline-offset-4">
+                Create one on the Saved tab
+              </Link>{' '}
+              first.
+            </p>
+          ) : (
+            <ul className="max-h-80 space-y-1.5 overflow-y-auto">
+              {pages.map((page) => (
+                <li key={page.id}>
+                  <button
+                    type="button"
+                    onClick={() => handleConfirmSave(page.id)}
+                    className="press flex w-full items-center gap-3 rounded-xl border bg-card px-3 py-2.5 text-left font-medium hover:border-foreground/40 hover:bg-accent"
+                  >
+                    <span className="text-xl" aria-hidden="true">
+                      {page.emoji}
+                    </span>
+                    <span className="truncate">{page.name}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </DialogContent>
       </Dialog>
     </div>

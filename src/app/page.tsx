@@ -1,6 +1,5 @@
 import Link from 'next/link'
 import styles from '@/components/landing/landing.module.css'
-import { displayFont, bodyFont } from '@/components/landing/fonts'
 import { HeroScene } from '@/components/landing/hero-scene'
 import { FooterScene } from '@/components/landing/footer-scene'
 import { SyncDemo } from '@/components/landing/sync-demo'
@@ -32,7 +31,7 @@ function PdfGlyph({ className }: { className?: string }) {
 
 export default function Home() {
   return (
-    <div className={`${styles.page} ${displayFont.variable} ${bodyFont.variable}`}>
+    <div className={styles.page}>
       <RedirectIfSignedIn />
 
       {/* 1. Opening */}

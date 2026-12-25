@@ -46,7 +46,9 @@ export const useStore = create<AppState>()(
     // Clips state
     clips: {
       clips: [],
-      isLoading: false,
+      // True until the first fetch finishes, so pages show a loading state
+      // instead of a brief "empty" one.
+      isLoading: true,
       error: null,
     },
     setClips: (clips) => set((state) => ({

@@ -5,11 +5,11 @@ import { supabase } from '@/lib/supabase'
 import { CLIPS_BUCKET, getSignedUrl } from '@/lib/storage'
 import { copyImageToClipboard } from '@/lib/clipboard-image'
 import { useToast } from '@/hooks/use-toast'
-import { Card, CardContent, CardHeader } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Bookmark, Copy, Download, Eye, FileText, ImageIcon, Trash2 } from 'lucide-react'
+import { ClipAction } from '@/components/clip-actions'
+import { formatClipTime } from '@/components/clip-card'
+import { cn } from '@/lib/utils'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Icons } from '@/components/icons'
 import { Clip, SavedNote } from '@/types'
 
 type BatchItem = Clip | SavedNote
@@ -19,9 +19,11 @@ interface ClipBatchCardProps {
   onDelete: (ids: string[]) => void
   // Provided in the clipboard view (save to a page); omitted for saved notes.
   onSave?: (items: BatchItem[]) => void
+  // The batch just arrived from another device.
+  highlight?: boolean
 }
 
-export function ClipBatchCard({ items, onDelete, onSave }: ClipBatchCardProps) {
+export function ClipBatchCard({ items, onDelete, onSave, highlight = false }: ClipBatchCardProps) {
   const type = items[0]?.type ?? 'image'
   const isImage = type === 'image'
 
@@ -133,137 +135,144 @@ export function ClipBatchCard({ items, onDelete, onSave }: ClipBatchCardProps) {
     return () => window.removeEventListener('keydown', onKey)
   }, [preview, toast])
 
-  const label = `${items.length} ${isImage ? 'image' : 'PDF'}${items.length === 1 ? '' : 's'}`
+  const label = `${items.length} ${isImage ? 'images' : 'PDFs'}`
   const actingLabel = selected.size > 0 ? `${selected.size} selected` : 'all'
+  const first = items[0]
 
   return (
     <>
-      <Card>
-        <CardHeader className="pb-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Badge variant="outline" className="flex items-center gap-1">
-                {isImage ? <Icons.image className="h-4 w-4" /> : <Icons.file className="h-4 w-4" />}
-                <span>{label}</span>
-              </Badge>
-              <Button variant="ghost" size="sm" className="text-xs" onClick={toggleAll}>
-                {allSelected ? 'Clear selection' : 'Select all'}
-              </Button>
-            </div>
-            <div className="flex flex-wrap items-center gap-1">
-              {isImage && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-xs"
-                  disabled={selected.size !== 1}
-                  title="Select one image to copy"
-                  onClick={handleCopySelected}
-                >
-                  <Icons.copy className="mr-1 h-3 w-3" />
-                  Copy
-                </Button>
-              )}
-              {onSave && (
-                <Button variant="ghost" size="sm" className="text-xs" onClick={handleSave}>
-                  <Icons.save className="mr-1 h-3 w-3" />
-                  Add to note
-                </Button>
-              )}
-              <Button variant="ghost" size="sm" className="text-xs" onClick={handleDownload}>
-                <Icons.download className="mr-1 h-3 w-3" />
-                Download {actingLabel}
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-xs text-destructive hover:text-destructive/90"
-                onClick={handleDelete}
-              >
-                <Icons.trash className="mr-1 h-3 w-3" />
-                Delete {actingLabel}
-              </Button>
-            </div>
-          </div>
-        </CardHeader>
+      <article
+        className={cn(
+          'min-w-0 rounded-2xl border bg-card transition-[border-color,box-shadow] duration-200 hover:border-foreground/25',
+          highlight && 'arrived'
+        )}
+      >
+        <header className="flex flex-wrap items-center gap-2 py-2 pl-4 pr-2 sm:pl-5">
+          <span className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+            {isImage ? (
+              <ImageIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <FileText className="h-4 w-4 shrink-0" aria-hidden="true" />
+            )}
+            <span className="font-medium text-foreground">{label}</span>
+            {first && (
+              <>
+                <span aria-hidden="true">·</span>
+                <time dateTime={first.created_at} title={new Date(first.created_at).toLocaleString()} className="truncate">
+                  {formatClipTime(first.created_at)}
+                </time>
+              </>
+            )}
+          </span>
+          <button
+            type="button"
+            onClick={toggleAll}
+            className="rounded-md px-1 text-sm font-medium text-muted-foreground underline decoration-transparent underline-offset-4 transition-colors duration-200 hover:text-foreground hover:decoration-brand"
+          >
+            {allSelected ? 'Clear selection' : 'Select all'}
+          </button>
 
-        <CardContent>
+          <div className="ml-auto flex shrink-0 items-center gap-0.5">
+            {isImage && (
+              <ClipAction
+                tone="primary"
+                alwaysShowLabel
+                disabled={selected.size !== 1}
+                onClick={handleCopySelected}
+                label={selected.size === 1 ? 'Copy' : 'Select one image to copy it'}
+                icon={<Copy className="h-4 w-4" aria-hidden="true" />}
+              >
+                Copy
+              </ClipAction>
+            )}
+            {onSave && (
+              <ClipAction onClick={handleSave} label={`Save ${actingLabel} to a page`} icon={<Bookmark className="h-4 w-4" aria-hidden="true" />}>
+                Save
+              </ClipAction>
+            )}
+            <ClipAction onClick={handleDownload} label={`Download ${actingLabel}`} icon={<Download className="h-4 w-4" aria-hidden="true" />}>
+              Download
+            </ClipAction>
+            <ClipAction tone="danger" onClick={handleDelete} label={`Delete ${actingLabel}`} icon={<Trash2 className="h-4 w-4" aria-hidden="true" />} />
+          </div>
+        </header>
+
+        <div className="px-4 pb-4 sm:px-5">
           {isImage ? (
-            <div className="flex flex-wrap gap-2">
+            <ul className="grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-2">
               {items.map((item) => {
                 const url = urls[item.id]
                 const isSel = selected.has(item.id)
                 return (
-                  <div
+                  <li
                     key={item.id}
-                    className={`group relative h-20 w-20 shrink-0 overflow-hidden rounded-md border transition-shadow hover:shadow-md ${
-                      isSel ? 'ring-2 ring-primary' : ''
-                    }`}
+                    className={cn(
+                      'group relative aspect-square overflow-hidden rounded-xl border bg-muted',
+                      isSel && 'ring-2 ring-brand ring-offset-2 ring-offset-card'
+                    )}
                   >
                     <input
                       type="checkbox"
                       checked={isSel}
                       onChange={() => toggle(item.id)}
                       aria-label={`Select ${item.file_name || 'image'}`}
-                      className="absolute left-1 top-1 z-10 h-4 w-4 cursor-pointer accent-primary opacity-80"
+                      className="absolute left-2 top-2 z-10 h-5 w-5 cursor-pointer accent-[hsl(var(--brand))]"
                     />
                     {url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={url}
-                        alt={item.file_name || 'image'}
-                        title={item.file_name || ''}
-                        loading="lazy"
+                      <button
+                        type="button"
                         onClick={() => setPreview({ url, name: item.file_name || 'image', type })}
-                        className="h-full w-full cursor-pointer object-cover transition-transform group-hover:scale-105"
-                      />
+                        className="block h-full w-full"
+                        aria-label={`Open ${item.file_name || 'image'}`}
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={url}
+                          alt=""
+                          loading="lazy"
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                        />
+                      </button>
                     ) : (
-                      <div className="flex h-full w-full items-center justify-center text-muted-foreground">
-                        <Icons.image className="h-6 w-6" />
-                      </div>
+                      <div className="h-full w-full animate-pulse" />
                     )}
-                  </div>
+                  </li>
                 )
               })}
-            </div>
+            </ul>
           ) : (
-            <div className="divide-y rounded-md border">
-              {items.map((item, idx) => {
+            <ul className="divide-y overflow-hidden rounded-xl border">
+              {items.map((item) => {
                 const url = urls[item.id]
                 const isSel = selected.has(item.id)
                 return (
-                  <div key={item.id} className="flex items-center gap-3 p-2">
+                  <li key={item.id} className={cn('flex items-center gap-3 py-1.5 pl-3 pr-1.5', isSel && 'bg-brand-soft/50')}>
                     <input
                       type="checkbox"
                       checked={isSel}
                       onChange={() => toggle(item.id)}
                       aria-label={`Select ${item.file_name || 'PDF'}`}
-                      className="h-4 w-4 cursor-pointer accent-primary"
+                      className="h-5 w-5 cursor-pointer accent-[hsl(var(--brand))]"
                     />
-                    <span className="w-5 shrink-0 text-center text-xs text-muted-foreground">
-                      {idx + 1}
-                    </span>
-                    <Icons.file className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    <FileText className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                     <span className="min-w-0 flex-1 truncate text-sm" title={item.file_name || ''}>
                       {item.file_name || 'Untitled.pdf'}
                     </span>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-xs"
+                    <ClipAction
                       disabled={!url}
                       onClick={() => url && setPreview({ url, name: item.file_name || 'PDF', type })}
+                      label={`Preview ${item.file_name || 'PDF'}`}
+                      icon={<Eye className="h-4 w-4" aria-hidden="true" />}
                     >
-                      <Icons.expand className="mr-1 h-3 w-3" />
                       Preview
-                    </Button>
-                  </div>
+                    </ClipAction>
+                  </li>
                 )
               })}
-            </div>
+            </ul>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </article>
 
       {/* Preview lightbox */}
       <Dialog open={preview !== null} onOpenChange={(open) => !open && setPreview(null)}>
