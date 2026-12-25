@@ -8,6 +8,8 @@ import { AppShell } from '@/components/app-shell'
 
 const inter = Inter({ subsets: ['latin'] })
 
+const THEME_SCRIPT = `try{var t=localStorage.getItem('theme')||'system';var d=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d)}catch(e){}`
+
 export const metadata: Metadata = {
   title: 'ClipSync - Multi-Device Async Clipboard Manager',
   description: 'Sync text, code snippets, screenshots, and PDFs across devices in real time',
@@ -27,6 +29,11 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" suppressHydrationWarning>
+      <head>
+        {/* Apply the saved theme before first paint, so dark-mode visitors
+            never see a flash of the light theme. Mirrors initializeTheme(). */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body className={inter.className}>
         <ThemeProvider
           attribute="class"

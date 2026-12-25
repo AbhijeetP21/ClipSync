@@ -5,6 +5,7 @@ import { HeroScene } from '@/components/landing/hero-scene'
 import { FooterScene } from '@/components/landing/footer-scene'
 import { SyncDemo } from '@/components/landing/sync-demo'
 import { RedirectIfSignedIn } from '@/components/landing/redirect-if-signed-in'
+import { ThemeSwitch } from '@/components/landing/theme-switch'
 
 const display = Bricolage_Grotesque({ subsets: ['latin'], variable: '--font-display' })
 const body = Public_Sans({ subsets: ['latin'], variable: '--font-body' })
@@ -50,6 +51,7 @@ export default function Home() {
             </a>
             <Link href="/login">Sign in</Link>
           </div>
+          <ThemeSwitch />
         </nav>
         <div className={styles.work}>
           <HeroScene />

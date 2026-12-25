@@ -179,19 +179,22 @@
 
 .menu {
   grid-area: menu;
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'brand links theme';
   align-items: center;
-  justify-content: space-between;
-  gap: 0.55rem 1.35rem;
+  gap: 0.55rem clamp(1.25rem, 2vw, 2rem);
   align-self: start;
   font-size: clamp(1rem, 0.85rem + 0.35vw, 1.1875rem);
   font-weight: 500;
 }
 
 .menuLinks {
+  grid-area: links;
+  justify-self: end;
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.25rem clamp(1.25rem, 2vw, 2rem);
 }
 
@@ -220,7 +223,58 @@
   }
 }
 
+/* System / Light / Dark switch in the top nav */
+.themeSwitch {
+  grid-area: theme;
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+}
+
+.themeOption {
+  display: grid;
+  place-items: center;
+  width: 2.125rem;
+  height: 2.125rem;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color 200ms ease,
+    color 200ms ease,
+    transform 160ms var(--ease-out);
+}
+
+.themeOption[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .themeOption[aria-pressed='false']:hover {
+    color: var(--ink);
+    background: var(--line);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .themeOption:active {
+    transform: scale(0.94);
+  }
+}
+
+.themeIcon {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+
 .brand {
+  grid-area: brand;
   font-family: var(--display);
   font-weight: 740;
   letter-spacing: -0.025em;
@@ -288,6 +342,16 @@
   }
   .side {
     display: contents;
+  }
+  /* Phones: brand and theme switch share the first row, links the second. */
+  .menu {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'brand theme'
+      'links links';
+  }
+  .menuLinks {
+    justify-self: start;
   }
   .context {
     grid-area: context;
