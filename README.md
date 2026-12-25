@@ -77,6 +77,7 @@ In the Supabase dashboard, open the SQL Editor and run the migrations in order:
 4. `supabase/migrations/004_batch_groups.sql` - adds the `group_id` column that keeps files uploaded together on one card
 5. `supabase/migrations/005_storage_policies.sql` - creates the private `clips-files` storage bucket with per-user access policies, and removes the unused `config` table
 6. `supabase/migrations/006_realtime_publication.sql` - turns on Realtime for the `clips` and `saved_notes` tables
+7. `supabase/migrations/007_realtime_saved_pages.sql` - turns on Realtime for the `saved_pages` table
 
 Check that the SQL Editor is open on the right project before you run anything: the project id in its address must match the one in `NEXT_PUBLIC_SUPABASE_URL`.
 
@@ -86,7 +87,7 @@ Migration 005 creates the `clips-files` bucket and its policies. In Storage, con
 
 ### 5. Check Realtime
 
-Migration 006 turns on live sync. To confirm it, open Database, then Publications, then `supabase_realtime`: `clips` and `saved_notes` should both be on. In the app, the status next to the Clipboard heading reads "Live" when it works and "Not live" when Supabase refuses the subscription.
+Migrations 006 and 007 turn on live sync. To confirm it, open Database, then Publications, then `supabase_realtime`: `clips`, `saved_notes` and `saved_pages` should all be on. In the app, the status next to the Clipboard heading reads "Live" when it works and "Not live" when Supabase refuses the subscription.
 
 ### 6. Configure authentication
 

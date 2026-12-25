@@ -91,12 +91,17 @@ export const useStore = create<AppState>()(
     setSavedPages: (pages) => set((state) => ({
       savedPages: { ...state.savedPages, ...pages }
     })),
-    addSavedPage: (page) => set((state) => ({
-      savedPages: {
-        ...state.savedPages,
-        pages: [...state.savedPages.pages, page]
-      }
-    })),
+    // Skips a page already in the list (the live echo of a page made here).
+    addSavedPage: (page) => set((state) =>
+      state.savedPages.pages.some((p) => p.id === page.id)
+        ? state
+        : {
+            savedPages: {
+              ...state.savedPages,
+              pages: [...state.savedPages.pages, page]
+            }
+          }
+    ),
     removeSavedPage: (id) => set((state) => ({
       savedPages: {
         ...state.savedPages,

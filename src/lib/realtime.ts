@@ -1,6 +1,6 @@
 import { supabase } from './supabase'
 import { useStore } from './store'
-import { Clip, SavedNote } from '@/types'
+import { Clip, SavedNote, SavedPage } from '@/types'
 
 // Why deletes have their own listener: on a table with row-level security,
 // Supabase sends a DELETE event with only the row's id in `old`, so a
@@ -101,6 +101,33 @@ export const subscribeToSavedNotes = (userId: string) => {
     .subscribe()
 
   return channel
+}
+
+// Subscribe to the user's saved pages, so a page made, renamed or deleted on
+// another device appears here (needs migration 007). It has its own channel, so
+// a database without 007 still syncs notes.
+export const subscribeToPages = (userId: string) => {
+  const filter = `user_id=eq.${userId}`
+  return supabase
+    .channel(`saved_pages:${filter}`)
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'saved_pages', filter }, (payload) => {
+      useStore.getState().addSavedPage(payload.new as SavedPage)
+    })
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'saved_pages', filter }, (payload) => {
+      const page = payload.new as SavedPage
+      const { savedPages, updateSavedPage, addSavedPage } = useStore.getState()
+      if (savedPages.pages.some((p) => p.id === page.id)) updateSavedPage(page.id, page)
+      else addSavedPage(page)
+    })
+    // Unfiltered for the same reason as the delete listeners above.
+    .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'saved_pages' }, (payload) => {
+      const id = (payload.old as { id?: string }).id
+      const { savedPages, removeSavedPage, setSavedPages } = useStore.getState()
+      if (!id || !savedPages.pages.some((p) => p.id === id)) return
+      removeSavedPage(id)
+      setSavedPages({ notes: useStore.getState().savedPages.notes.filter((n) => n.page_id !== id) })
+    })
+    .subscribe()
 }
 
 // Unsubscribe from all channels
