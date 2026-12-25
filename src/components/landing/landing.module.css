@@ -1,0 +1,963 @@
+/* Public landing page. Everything is scoped under .page so the app's own
+   styles are untouched. Colours flip with the app's `.dark` class on <html>. */
+
+.page {
+  --paper: #f4f3ef;
+  --surface: #ffffff;
+  --ink: #10172a;
+  --muted: #4a5266;
+  --line: rgb(16 23 42 / 0.14);
+  --line-strong: rgb(16 23 42 / 0.28);
+  --accent: #cf4517;
+  --accent-soft: #f8e1d6;
+  --window: #f4f3ef;
+  --gutter: clamp(1.25rem, 4vw, 3.5rem);
+  --display: var(--font-display), system-ui, sans-serif;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-body), system-ui, sans-serif;
+  font-size: 1.0625rem;
+  line-height: 1.55;
+  overflow-x: clip;
+}
+
+:global(.dark) .page {
+  --paper: #0d121b;
+  --surface: #161d2a;
+  --ink: #ebe9e3;
+  --muted: #a7adb9;
+  --line: rgb(235 233 227 / 0.14);
+  --line-strong: rgb(235 233 227 / 0.3);
+  --accent: #ff7d4d;
+  --accent-soft: #3b2219;
+  --window: #ffd79a;
+}
+
+.page :where(h1, h2, h3, p, ul, ol, dl, dd, figure) {
+  margin: 0;
+}
+
+.page a {
+  color: inherit;
+}
+
+.page :where(a, button):focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.wrap {
+  max-width: 76rem;
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+.heading {
+  font-family: var(--display);
+  font-weight: 740;
+  letter-spacing: -0.025em;
+  line-height: 1.02;
+  font-size: clamp(2rem, 4.4vw, 3.75rem);
+  text-wrap: balance;
+}
+
+.lede {
+  color: var(--muted);
+  font-size: clamp(1.0625rem, 1.3vw, 1.25rem);
+  max-width: 44ch;
+  text-wrap: pretty;
+}
+
+.section {
+  padding-block: clamp(3.5rem, 10vw, 9rem);
+}
+
+/* ---------- Buttons ---------- */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 3.125em;
+  padding: 0.78em 1.4em;
+  border: 0;
+  border-radius: 0.65em;
+  background: var(--ink);
+  color: var(--paper);
+  font: inherit;
+  font-size: clamp(1rem, 1.2vw, 1.125rem);
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  box-shadow:
+    inset 0 0.11em 0.08em -0.04em rgb(255 255 255 / 0.3),
+    inset 0 -0.16em 0.1em -0.04em rgb(0 0 0 / 0.24),
+    0 0.13em 0.24em rgb(0 0 0 / 0.15);
+  touch-action: manipulation;
+}
+
+.page a.button {
+  color: var(--paper);
+}
+
+/* Hover and press feedback. Hover only applies to a real mouse, so a tap on
+   a phone never leaves a control stuck in its hover state. Colour changes
+   stay under reduced motion; the press scale does not. */
+.button {
+  transition:
+    background-color 200ms ease,
+    box-shadow 200ms ease,
+    transform 160ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .button:hover {
+    background: color-mix(in srgb, var(--ink) 84%, var(--paper));
+    box-shadow:
+      inset 0 0.11em 0.08em -0.04em rgb(255 255 255 / 0.3),
+      inset 0 -0.16em 0.1em -0.04em rgb(0 0 0 / 0.24),
+      0 0.35em 0.8em -0.2em rgb(0 0 0 / 0.3);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .button:active {
+    transform: scale(0.97);
+  }
+}
+
+.textLink {
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 0.25em;
+  transition: text-decoration-color 200ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .textLink:hover {
+    text-decoration-color: currentColor;
+  }
+}
+
+/* ---------- Opening (stage) ---------- */
+
+.stage {
+  --space: clamp(1.25rem, 3.8vw, 5rem);
+  box-sizing: border-box;
+  display: grid;
+  min-block-size: min(96svh, 78vw);
+  max-width: 96rem;
+  margin-inline: auto;
+  padding: clamp(1rem, 2.4vw, 2.75rem) var(--space);
+  /* Rows get no gap: the spacer rows would add it twice. Spacing between
+     the art and the headline comes from .work's margin instead. */
+  gap: 0 clamp(0.85rem, 1.65vw, 2rem);
+  align-items: center;
+  /* The paragraph column never gets narrower than 17rem, so it widens with
+     the reader's default font size instead of turning into a thin strip. */
+  grid-template-columns: 1fr 5fr minmax(17rem, 2fr);
+  /* Spare height is split evenly above and below the art and headline,
+     so the group sits centred under the menu on tall screens. */
+  grid-template-rows: auto minmax(0, 1fr) auto auto minmax(0, 1fr);
+  grid-template-areas:
+    'menu menu menu'
+    '. . .'
+    '. work work'
+    '. title side'
+    '. . .';
+}
+
+.stage > * {
+  min-inline-size: 0;
+}
+
+.menu {
+  grid-area: menu;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'brand links theme';
+  align-items: center;
+  gap: 0.55rem clamp(1.25rem, 2vw, 2rem);
+  align-self: start;
+  font-size: clamp(1rem, 0.85rem + 0.35vw, 1.1875rem);
+  font-weight: 500;
+}
+
+.menuLinks {
+  grid-area: links;
+  justify-self: end;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem clamp(1.25rem, 2vw, 2rem);
+}
+
+.menu a {
+  display: inline-block;
+  padding-block: 0.4rem;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.3em;
+  transition:
+    text-decoration-color 200ms ease,
+    opacity 200ms ease;
+}
+
+.menu a.brand {
+  text-decoration: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .menu a:hover {
+    text-decoration-color: var(--accent);
+  }
+  .menu a.brand:hover {
+    opacity: 0.75;
+  }
+}
+
+/* System / Light / Dark switch in the top nav */
+.themeSwitch {
+  grid-area: theme;
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+}
+
+.themeOption {
+  display: grid;
+  place-items: center;
+  width: 2.125rem;
+  height: 2.125rem;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background-color 200ms ease,
+    color 200ms ease,
+    transform 160ms var(--ease-out);
+}
+
+.themeOption[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .themeOption[aria-pressed='false']:hover {
+    color: var(--ink);
+    background: var(--line);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .themeOption:active {
+    transform: scale(0.94);
+  }
+}
+
+.themeIcon {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+
+.brand {
+  grid-area: brand;
+  font-family: var(--display);
+  font-weight: 740;
+  letter-spacing: -0.025em;
+  font-size: clamp(1.5rem, 1.1rem + 1.1vw, 2.125rem);
+}
+
+.work {
+  grid-area: work;
+  margin-block: clamp(1.5rem, 3vw, 3rem) clamp(1.25rem, 2.4vw, 2.5rem);
+}
+
+.work svg {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  max-block-size: 46svh;
+}
+
+.title {
+  grid-area: title;
+  align-self: start;
+  font-family: var(--display);
+  font-weight: 740;
+  letter-spacing: -0.025em;
+  line-height: 1;
+  font-size: clamp(2.25rem, min(5.6vw, 9svh), 6.25rem);
+  text-wrap: balance;
+}
+
+/* Paragraph and button stay together beside the headline. */
+.side {
+  grid-area: side;
+  align-self: start;
+  display: grid;
+  gap: clamp(1.25rem, 2vw, 1.75rem);
+  justify-items: start;
+}
+
+.context {
+  max-inline-size: 34ch;
+  color: var(--muted);
+  font-size: clamp(1.0625rem, 1.3vw, 1.3rem);
+  line-height: 1.45;
+}
+
+.action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+}
+
+@media (max-width: 760px) {
+  .stage {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    grid-template-areas:
+      'menu'
+      'title'
+      'context'
+      'work'
+      'action';
+    min-block-size: auto;
+    gap: 1.25rem;
+  }
+  .side {
+    display: contents;
+  }
+  /* Phones: brand and theme switch share the first row, links the second. */
+  .menu {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'brand theme'
+      'links links';
+  }
+  .menuLinks {
+    justify-self: start;
+  }
+  .context {
+    grid-area: context;
+  }
+  .action {
+    grid-area: action;
+  }
+  /* The drawing has its own side margins, so it can run edge to edge. */
+  .work {
+    margin-block: 0.5rem;
+    margin-inline: calc(-1 * var(--space));
+  }
+  .title,
+  .context {
+    text-align: center;
+    justify-self: center;
+  }
+  .title {
+    margin-top: clamp(1rem, 4vw, 1.75rem);
+  }
+  .action {
+    justify-self: stretch;
+    flex-direction: column;
+  }
+  .action .button {
+    inline-size: 100%;
+  }
+  .work svg {
+    max-block-size: 44svh;
+  }
+}
+
+/* Hero scene: the clip flies from the phone to the laptop once.
+   With reduced motion it is simply shown where it lands. */
+.flyingClip {
+  display: inline;
+}
+.arrivedChip {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .flyingClip {
+    display: none;
+  }
+  .arrivedChip {
+    opacity: 1;
+  }
+}
+
+/* ---------- Kinds of clip ---------- */
+
+.kindsHead {
+  display: grid;
+  gap: 1.25rem;
+  margin-bottom: clamp(2.5rem, 5vw, 4rem);
+}
+
+@media (min-width: 900px) {
+  .kindsHead {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    align-items: end;
+    column-gap: 4rem;
+  }
+}
+
+.kinds {
+  list-style: none;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+
+.kind {
+  display: grid;
+  gap: 1rem 2rem;
+  padding-block: clamp(1.5rem, 3vw, 2.25rem);
+  border-bottom: 1px solid var(--line);
+  align-items: center;
+}
+
+@media (min-width: 760px) {
+  .kind {
+    grid-template-columns: minmax(8rem, 0.7fr) minmax(0, 1.3fr) minmax(0, 1.4fr);
+  }
+}
+
+.kindName {
+  font-family: var(--display);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-size: clamp(1.5rem, 2.4vw, 2.125rem);
+  line-height: 1.1;
+}
+
+.kindText {
+  color: var(--muted);
+  max-width: 40ch;
+}
+
+.sample {
+  justify-self: stretch;
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.9rem 1rem;
+  font-size: 0.9375rem;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+}
+
+.sampleMeta {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  margin-bottom: 0.5rem;
+}
+
+.sampleCode {
+  margin: 0;
+  font-family: ui-monospace, 'Cascadia Code', 'SF Mono', Consolas, monospace;
+  font-size: 0.875rem;
+  line-height: 1.6;
+  white-space: pre;
+  overflow-x: auto;
+}
+
+.tokKey {
+  color: var(--accent);
+}
+
+.sampleFile {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  min-width: 0;
+}
+
+.sampleFile span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sampleThumb {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+/* ---------- Saved pages (full-bleed band) ---------- */
+
+.band {
+  background: var(--ink);
+  color: var(--paper);
+  --muted-on-band: color-mix(in srgb, var(--paper) 76%, var(--ink));
+}
+
+.bandGrid > * {
+  min-width: 0;
+}
+
+.bandGrid {
+  display: grid;
+  gap: clamp(2.5rem, 6vw, 5rem);
+  align-items: center;
+}
+
+@media (min-width: 960px) {
+  .bandGrid {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  }
+}
+
+.band .lede {
+  color: var(--muted-on-band);
+}
+
+.bandCopy {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.savedPage {
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: 18px;
+  padding: clamp(1.25rem, 3vw, 2.25rem);
+  box-shadow: 0 30px 60px -30px rgb(0 0 0 / 0.5);
+}
+
+.savedHeader {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  padding-bottom: 1rem;
+  margin-bottom: 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.savedTitle {
+  font-family: var(--display);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-size: clamp(1.5rem, 3vw, 2.25rem);
+  line-height: 1.1;
+}
+
+.savedTag {
+  color: var(--muted);
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.notes {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.note {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.85rem;
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 0.85rem 1rem 0.85rem 0.6rem;
+}
+
+.noteDragging {
+  border-color: var(--accent);
+  box-shadow: 0 14px 28px -16px rgb(0 0 0 / 0.45);
+  transform: rotate(-1.2deg) translateX(0.75rem);
+}
+
+.grip {
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--muted);
+}
+
+.noteBody {
+  min-width: 0;
+}
+
+.noteKind {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.noteText {
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Trash (one record) ---------- */
+
+.trashGrid {
+  display: grid;
+  gap: clamp(2rem, 5vw, 4rem);
+}
+
+@media (min-width: 900px) {
+  .trashGrid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+  }
+}
+
+.record {
+  background: var(--surface);
+  border: 1px dashed var(--line-strong);
+  border-radius: 16px;
+  padding: clamp(1.25rem, 3vw, 2rem);
+  display: grid;
+  gap: 1.25rem;
+}
+
+.recordTop {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.recordIcon {
+  flex: none;
+  width: 3rem;
+  height: 3.75rem;
+}
+
+.recordName {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: clamp(1.25rem, 2.2vw, 1.75rem);
+  letter-spacing: -0.015em;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.recordMeta {
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.meter {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+
+.meter span {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--line);
+}
+
+.meter span[data-used='true'] {
+  background: var(--accent);
+}
+
+.recordActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+
+.trashFacts {
+  display: grid;
+  gap: 1.25rem;
+}
+
+/* ---------- Privacy facts ---------- */
+
+.facts {
+  display: grid;
+  border-top: 1px solid var(--line);
+  margin-top: clamp(2.5rem, 5vw, 4rem);
+}
+
+.fact {
+  display: grid;
+  gap: 0.5rem 2rem;
+  padding-block: 1.5rem;
+  border-bottom: 1px solid var(--line);
+}
+
+@media (min-width: 760px) {
+  .fact {
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.6fr);
+  }
+}
+
+.fact dt {
+  font-weight: 650;
+  font-size: 1.125rem;
+}
+
+.fact dd {
+  color: var(--muted);
+  max-width: 58ch;
+}
+
+/* ---------- Comparison ---------- */
+
+.compare {
+  display: grid;
+  gap: 1.5rem;
+  margin-top: clamp(2.5rem, 5vw, 4rem);
+}
+
+@media (min-width: 760px) {
+  .compare {
+    grid-template-columns: 1fr 1fr;
+    gap: 2rem;
+  }
+}
+
+.route {
+  border-radius: 16px;
+  padding: clamp(1.25rem, 3vw, 2rem);
+  border: 1px solid var(--line);
+}
+
+.routeOurs {
+  background: var(--surface);
+  border-color: var(--accent);
+  border-width: 2px;
+}
+
+.routeHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.routeName {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 1.375rem;
+  letter-spacing: -0.015em;
+}
+
+.routeCount {
+  color: var(--muted);
+  font-size: 0.9375rem;
+  white-space: nowrap;
+}
+
+.steps {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.steps li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.75rem;
+  align-items: start;
+  min-height: 2.25rem;
+}
+
+.steps li::before {
+  content: '';
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-top: 0.55em;
+  border-radius: 50%;
+  border: 2px solid var(--line-strong);
+}
+
+.routeOurs .steps li::before {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.device {
+  color: var(--muted);
+}
+
+/* ---------- Source + final call ---------- */
+
+.closing {
+  display: grid;
+  gap: clamp(3rem, 6vw, 5rem);
+}
+
+@media (min-width: 900px) {
+  /* Line up the first line of each heading, even though one sits inside a card. */
+  .closing {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: first baseline;
+  }
+}
+
+.closingBlock {
+  display: grid;
+  gap: 1.25rem;
+  align-content: start;
+}
+
+.finalCall {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: clamp(1.5rem, 4vw, 3rem);
+  display: grid;
+  gap: 1.25rem;
+}
+
+.finalTitle {
+  font-family: var(--display);
+  font-weight: 740;
+  letter-spacing: -0.025em;
+  line-height: 1.05;
+  font-size: clamp(1.75rem, 3.2vw, 2.75rem);
+  text-wrap: balance;
+}
+
+.finalActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  align-items: center;
+}
+
+/* ---------- Scenic footer ---------- */
+
+.footer {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  background: var(--paper);
+  color: var(--ink);
+  border-top: 1px solid var(--line);
+}
+
+.footerInner {
+  max-width: 76rem;
+  margin-inline: auto;
+  padding: clamp(2.5rem, 5vw, 4rem) var(--gutter) 0;
+}
+
+.footerTop {
+  display: grid;
+  gap: 2.5rem;
+}
+
+.footerName {
+  font-family: var(--display);
+  font-weight: 740;
+  letter-spacing: -0.025em;
+  font-size: 1.75rem;
+  line-height: 1.1;
+}
+
+.footerLine {
+  margin-top: 0.75rem;
+  max-width: 32ch;
+  color: var(--muted);
+}
+
+.footerNav {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2rem 1.5rem;
+}
+
+.footerGroup {
+  margin-bottom: 0.5rem;
+  font-weight: 650;
+}
+
+.footerNav ul {
+  list-style: none;
+  padding: 0;
+}
+
+.footerNav a,
+.footerLegal a {
+  display: inline-block;
+  padding-block: 0.25rem;
+  color: var(--muted);
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 0.2em;
+  transition:
+    color 200ms ease,
+    text-decoration-color 200ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .footerNav a:hover,
+  .footerLegal a:hover {
+    color: var(--ink);
+    text-decoration-color: currentColor;
+  }
+}
+
+.footerLegal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 2rem;
+  margin-top: 2.5rem;
+  padding-top: 0.875rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.9375rem;
+  color: var(--muted);
+}
+
+.footerLegal p {
+  padding-block: 0.25rem;
+}
+
+.footerScene {
+  display: block;
+  position: relative;
+  z-index: -1;
+  width: 100%;
+  height: clamp(14rem, 30vw, 30rem);
+}
+
+@media (min-width: 48rem) {
+  .footerTop {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  }
+  .footerNav {
+    grid-template-columns: repeat(3, auto);
+    justify-content: end;
+    column-gap: clamp(2.5rem, 6vw, 5.5rem);
+  }
+  .footerScene {
+    margin-top: -3rem;
+  }
+}
