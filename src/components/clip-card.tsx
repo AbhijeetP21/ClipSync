@@ -1,48 +1,71 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter'
 import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism'
+import { formatDistanceToNow } from 'date-fns'
+import { Bookmark, Check, Code2, Copy, Download, FileText, ImageIcon, Trash2, Type } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
-import { getSignedUrl } from '@/lib/storage'
+import { CLIPS_BUCKET, getSignedUrl } from '@/lib/storage'
 import { useStore } from '@/lib/store'
 import { copyImageToClipboard } from '@/lib/clipboard-image'
 import { useToast } from '@/hooks/use-toast'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
-import { Icons } from '@/components/icons'
+import { ClipAction } from '@/components/clip-actions'
+import { LANGUAGE_OPTIONS } from '@/components/clip-composer'
+import { cn } from '@/lib/utils'
 import { ClipCardProps } from '@/types'
-import { formatDistanceToNow } from 'date-fns'
 
-const BUCKET = 'clips-files'
+const TYPE_META = {
+  text: { label: 'Text', Icon: Type },
+  code: { label: 'Code', Icon: Code2 },
+  image: { label: 'Image', Icon: ImageIcon },
+  pdf: { label: 'PDF', Icon: FileText },
+} as const
 
-export function ClipCard({ clip, onDelete, onSave, onToggleCollapse }: ClipCardProps) {
-  const [isExpanded, setIsExpanded] = useState(!clip.collapsed)
+// Long text and code start folded, with a fade, and open in place.
+const isLong = (content: string) => content.length > 420 || content.split('\n').length > 9
+
+// The resolved light/dark mode, so code colours match the page.
+const DARK_QUERY = '(prefers-color-scheme: dark)'
+const subscribeToScheme = (onChange: () => void) => {
+  const mq = window.matchMedia(DARK_QUERY)
+  mq.addEventListener('change', onChange)
+  return () => mq.removeEventListener('change', onChange)
+}
+function useIsDark() {
+  const theme = useStore((s) => s.theme)
+  const deviceDark = useSyncExternalStore(
+    subscribeToScheme,
+    () => window.matchMedia(DARK_QUERY).matches,
+    () => false
+  )
+  return theme === 'dark' || (theme === 'system' && deviceDark)
+}
+
+export function formatClipTime(iso: string) {
+  return formatDistanceToNow(new Date(iso), { addSuffix: true })
+}
+
+export function ClipCard({ clip, onDelete, onSave, highlight = false }: ClipCardProps & { highlight?: boolean }) {
+  const [expanded, setExpanded] = useState(false)
+  const [copied, setCopied] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [previewError, setPreviewError] = useState(false)
+  const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const { toast } = useToast()
-
-  // Resolve the active theme so code highlighting matches light or dark mode.
-  const theme = useStore((s) => s.theme)
-  const [isDark, setIsDark] = useState(false)
-  useEffect(() => {
-    const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    setIsDark(theme === 'system' ? mq.matches : theme === 'dark')
-    if (theme === 'system') {
-      const handler = () => setIsDark(mq.matches)
-      mq.addEventListener('change', handler)
-      return () => mq.removeEventListener('change', handler)
-    }
-  }, [theme])
+  const isDark = useIsDark()
 
   const isFile = clip.type === 'image' || clip.type === 'pdf'
+  const content = clip.content ?? ''
+  const long = !isFile && isLong(content)
+  const folded = long && !expanded
+  const { label, Icon } = TYPE_META[clip.type]
+  const languageLabel = LANGUAGE_OPTIONS.find((o) => o.value === clip.language)?.label ?? clip.language
 
-  // Fetch a short-lived signed URL for image/pdf previews.
+  // Short-lived signed URL for image and PDF previews.
   useEffect(() => {
     let active = true
     if (isFile && clip.file_path) {
-      setPreviewError(false)
       getSignedUrl(clip.file_path).then((url) => {
         if (!active) return
         if (url) setPreviewUrl(url)
@@ -54,42 +77,47 @@ export function ClipCard({ clip, onDelete, onSave, onToggleCollapse }: ClipCardP
     }
   }, [isFile, clip.file_path])
 
+  useEffect(() => () => clearTimeout(copiedTimer.current), [])
+
+  const showCopied = () => {
+    setCopied(true)
+    clearTimeout(copiedTimer.current)
+    copiedTimer.current = setTimeout(() => setCopied(false), 1600)
+  }
+
   const handleCopy = async () => {
     try {
-      if (clip.type === 'text' || clip.type === 'code') {
-        await navigator.clipboard.writeText(clip.content || '')
-        toast({ title: 'Copied!', description: 'Content copied to clipboard.' })
+      if (!isFile) {
+        await navigator.clipboard.writeText(content)
+        showCopied()
       } else if (clip.type === 'image' && previewUrl) {
-        const ok = await copyImageToClipboard(previewUrl)
-        if (ok) {
-          toast({ title: 'Image copied', description: 'The image is on your clipboard.' })
+        if (await copyImageToClipboard(previewUrl)) {
+          showCopied()
         } else {
           await navigator.clipboard.writeText(previewUrl)
           toast({
-            title: 'Link copied',
-            description: 'Image copy is not supported here, so a link was copied instead.',
+            title: 'Link copied instead',
+            description: 'This browser cannot copy images, so a temporary link to it was copied.',
           })
         }
       } else if (previewUrl) {
         await navigator.clipboard.writeText(previewUrl)
-        toast({ title: 'Link copied', description: 'A temporary file link was copied to your clipboard.' })
+        toast({ title: 'Link copied', description: 'A link to this PDF was copied. It works for 1 hour.' })
       }
     } catch {
-      toast({ title: 'Error', description: 'Failed to copy to clipboard.', variant: 'destructive' })
+      toast({ title: 'Could not copy', description: 'Your browser blocked the clipboard. Try again.', variant: 'destructive' })
     }
   }
 
   const handleDownload = async () => {
     if (!clip.file_path) return
     const { data, error } = await supabase.storage
-      .from(BUCKET)
+      .from(CLIPS_BUCKET)
       .createSignedUrl(clip.file_path, 60, { download: clip.file_name || true })
-
     if (error || !data) {
       toast({ title: 'Download failed', description: error?.message ?? 'File not found.', variant: 'destructive' })
       return
     }
-
     const a = document.createElement('a')
     a.href = data.signedUrl
     a.download = clip.file_name || ''
@@ -98,201 +126,130 @@ export function ClipCard({ clip, onDelete, onSave, onToggleCollapse }: ClipCardP
     a.remove()
   }
 
-  const handleToggleCollapse = () => {
-    setIsExpanded(!isExpanded)
-    onToggleCollapse(clip.id)
-  }
+  const fade = folded && '[mask-image:linear-gradient(to_bottom,black_65%,transparent)]'
 
-  const getTypeIcon = () => {
-    switch (clip.type) {
-      case 'text':
-        return <Icons.text className="h-4 w-4" />
-      case 'code':
-        return <Icons.code className="h-4 w-4" />
-      case 'image':
-        return <Icons.image className="h-4 w-4" />
-      case 'pdf':
-        return <Icons.file className="h-4 w-4" />
-      default:
-        return null
-    }
-  }
+  return (
+    <article
+      className={cn(
+        'group min-w-0 rounded-2xl border bg-card transition-[border-color,box-shadow] duration-200 hover:border-foreground/25',
+        highlight && 'arrived'
+      )}
+    >
+      <header className="flex items-center gap-2 py-2 pl-4 pr-2 sm:pl-5">
+        <span className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+          <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="font-medium text-foreground">{clip.type === 'code' && languageLabel ? languageLabel : label}</span>
+          <span aria-hidden="true">·</span>
+          <time dateTime={clip.created_at} title={new Date(clip.created_at).toLocaleString()} className="truncate">
+            {formatClipTime(clip.created_at)}
+          </time>
+        </span>
 
-  const getTypeLabel = () => {
-    switch (clip.type) {
-      case 'text':
-        return 'Text'
-      case 'code':
-        return 'Code'
-      case 'image':
-        return 'Image'
-      case 'pdf':
-        return 'PDF'
-      default:
-        return ''
-    }
-  }
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          {clip.type !== 'pdf' && (
+            <ClipAction
+              tone="primary"
+              alwaysShowLabel
+              onClick={handleCopy}
+              disabled={clip.type === 'image' && !previewUrl}
+              label={copied ? 'Copied' : 'Copy'}
+              icon={copied ? <Check className="h-4 w-4 text-brand" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
+            />
+          )}
+          {isFile && (
+            <ClipAction
+              tone={clip.type === 'pdf' ? 'primary' : 'default'}
+              alwaysShowLabel={clip.type === 'pdf'}
+              onClick={handleDownload}
+              label="Download"
+              icon={<Download className="h-4 w-4" aria-hidden="true" />}
+            />
+          )}
+          {clip.type === 'pdf' && (
+            <ClipAction
+              onClick={handleCopy}
+              disabled={!previewUrl}
+              label="Copy a link to this PDF (works for 1 hour)"
+              icon={<Copy className="h-4 w-4" aria-hidden="true" />}
+            >
+              Copy link
+            </ClipAction>
+          )}
+          {onSave && (
+            <ClipAction onClick={() => onSave(clip)} label="Save to a page" icon={<Bookmark className="h-4 w-4" aria-hidden="true" />}>
+              Save
+            </ClipAction>
+          )}
+          <ClipAction
+            tone="danger"
+            onClick={() => onDelete(clip.id)}
+            label="Delete"
+            icon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
+          />
+        </div>
+        <span aria-live="polite" className="sr-only">
+          {copied ? 'Copied to your clipboard' : ''}
+        </span>
+      </header>
 
-  const formatContent = (content: string) => {
-    if (!content) return ''
-    if (content.length > 200) {
-      return isExpanded ? content : content.substring(0, 200) + '...'
-    }
-    return content
-  }
+      <div className="px-4 pb-4 sm:px-5">
+        {clip.type === 'text' && (
+          <p className={cn('whitespace-pre-wrap break-words leading-relaxed', folded && 'max-h-48 overflow-hidden', fade)}>
+            {content}
+          </p>
+        )}
 
-  const renderFileHeader = () => (
-    <div className="flex items-center justify-between gap-2">
-      <span className="min-w-0 truncate text-sm text-muted-foreground" title={clip.file_name || ''}>
-        {clip.file_name}
-      </span>
-      <Button variant="outline" size="sm" className="shrink-0" onClick={handleDownload}>
-        <Icons.download className="mr-2 h-4 w-4" />
-        Download
-      </Button>
-    </div>
-  )
-
-  const renderContent = () => {
-    switch (clip.type) {
-      case 'text':
-        return (
-          <div className="space-y-2">
-            <p className="text-sm whitespace-pre-wrap break-words">{formatContent(clip.content || '')}</p>
-            {clip.content && clip.content.length > 200 && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={handleToggleCollapse}
-                className="text-xs text-muted-foreground"
-              >
-                {isExpanded ? 'Show less' : 'Show more'}
-              </Button>
-            )}
-          </div>
-        )
-
-      case 'code':
-        return (
-          <div className="space-y-2">
-            {clip.language && (
-              <Badge variant="secondary" className="text-xs">
-                {clip.language}
-              </Badge>
-            )}
+        {clip.type === 'code' && (
+          <div className={cn('overflow-hidden rounded-xl bg-muted/70', folded && 'max-h-60', fade)}>
             <SyntaxHighlighter
               language={clip.language || 'text'}
               style={isDark ? oneDark : oneLight}
-              customStyle={{
-                margin: 0,
-                borderRadius: '0.5rem',
-                maxHeight: '15rem',
-                maxWidth: '100%',
-                overflow: 'auto',
-                fontSize: '0.8125rem',
-              }}
+              customStyle={{ margin: 0, padding: '0.875rem 1rem', background: 'transparent', fontSize: '0.875rem', overflowX: 'auto' }}
+              codeTagProps={{ style: { background: 'transparent' } }}
             >
-              {formatContent(clip.content || '')}
+              {content}
             </SyntaxHighlighter>
-            {clip.content && clip.content.length > 200 && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={handleToggleCollapse}
-                className="text-xs text-muted-foreground"
-              >
-                {isExpanded ? 'Show less' : 'Show more'}
-              </Button>
-            )}
           </div>
-        )
+        )}
 
-      case 'image':
-        return (
+        {long && (
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            aria-expanded={expanded}
+            className="mt-2 rounded-md text-sm font-medium text-muted-foreground underline decoration-transparent underline-offset-4 transition-colors duration-200 hover:text-foreground hover:decoration-brand"
+          >
+            {expanded ? 'Show less' : 'Show all'}
+          </button>
+        )}
+
+        {isFile && (
           <div className="space-y-2">
-            {renderFileHeader()}
+            <p className="truncate text-sm text-muted-foreground" title={clip.file_name || ''}>
+              {clip.file_name}
+            </p>
             {previewError ? (
-              <div className="rounded-lg border-2 border-dashed border-gray-300 p-8 text-center text-sm text-muted-foreground">
-                Preview unavailable.
+              <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+                The preview could not load. Download still works if the file exists.
               </div>
-            ) : previewUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={previewUrl}
-                alt={clip.file_name || 'image'}
-                loading="lazy"
-                className="max-h-80 w-auto rounded-md border object-contain"
-              />
+            ) : !previewUrl ? (
+              <div className={cn('animate-pulse rounded-xl bg-muted', clip.type === 'image' ? 'h-48' : 'h-80')} />
+            ) : clip.type === 'image' ? (
+              <a href={previewUrl} target="_blank" rel="noopener noreferrer" className="block w-fit rounded-xl" title="Open full size">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={previewUrl}
+                  alt={clip.file_name || 'Image clip'}
+                  loading="lazy"
+                  className="max-h-80 w-auto rounded-xl border object-contain"
+                />
+              </a>
             ) : (
-              <div className="rounded-lg border p-8 text-center text-sm text-muted-foreground">
-                Loading preview…
-              </div>
+              <iframe src={previewUrl} title={clip.file_name || 'PDF'} loading="lazy" className="h-80 w-full rounded-xl border bg-muted" />
             )}
           </div>
-        )
-
-      case 'pdf':
-        return (
-          <div className="space-y-2">
-            {renderFileHeader()}
-            {previewError ? (
-              <div className="rounded-lg border-2 border-dashed border-gray-300 p-8 text-center text-sm text-muted-foreground">
-                Preview unavailable.
-              </div>
-            ) : previewUrl ? (
-              <iframe
-                src={previewUrl}
-                title={clip.file_name || 'pdf'}
-                className="h-96 w-full rounded-md border"
-              />
-            ) : (
-              <div className="rounded-lg border p-8 text-center text-sm text-muted-foreground">
-                Loading preview…
-              </div>
-            )}
-          </div>
-        )
-
-      default:
-        return null
-    }
-  }
-
-  return (
-    <Card className="hover:shadow-md transition-shadow min-w-0">
-      <CardHeader className="pb-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center space-x-2">
-            <Badge variant="outline" className="flex items-center space-x-1">
-              {getTypeIcon()}
-              <span>{getTypeLabel()}</span>
-            </Badge>
-            <span className="text-xs text-muted-foreground">
-              {formatDistanceToNow(new Date(clip.created_at), { addSuffix: true })}
-            </span>
-          </div>
-          <div className="flex space-x-1">
-            <Button variant="ghost" size="sm" onClick={handleCopy} className="text-xs">
-              <Icons.copy className="mr-1 h-3 w-3" />
-              Copy
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => onSave(clip)} className="text-xs">
-              <Icons.save className="mr-1 h-3 w-3" />
-              Save
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => onDelete(clip.id)}
-              className="text-xs text-destructive hover:text-destructive/90"
-            >
-              <Icons.trash className="mr-1 h-3 w-3" />
-              Delete
-            </Button>
-          </div>
-        </div>
-      </CardHeader>
-      <CardContent>{renderContent()}</CardContent>
-    </Card>
+        )}
+      </div>
+    </article>
   )
 }

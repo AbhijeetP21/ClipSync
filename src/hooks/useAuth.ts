@@ -112,6 +112,12 @@ export const useAuth = () => {
       return false
     }
     
+    // Forget this account's data, so the next person to sign in on this tab
+    // never sees it flash on screen.
+    const { setClips, setSavedPages } = useStore.getState()
+    setClips({ clips: [], isLoading: true, error: null })
+    setSavedPages({ pages: [], notes: [] })
+
     setAuth({ 
       user: null, 
       isAuthenticated: false, 

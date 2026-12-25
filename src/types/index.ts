@@ -97,19 +97,12 @@ export interface SavedPagesState {
 export interface ClipCardProps {
   clip: Clip | SavedNote
   onDelete: (id: string) => void
-  onSave: (clip: Clip | SavedNote) => void
-  onToggleCollapse: (id: string) => void
+  // Omit where saving makes no sense (a note already on a saved page).
+  onSave?: (clip: Clip | SavedNote) => void
+  // Kept for callers that still pass it; long clips now expand locally.
+  onToggleCollapse?: (id: string) => void
 }
 
-export interface ClipInputProps {
-  onAddClip: (clip: Omit<Clip, 'id' | 'user_id' | 'created_at' | 'date_bucket'>) => void
-  isLoading?: boolean
-}
-
-export interface SidebarProps {
-  isOpen: boolean
-  onToggle: () => void
-}
 
 // Theme types
 export type Theme = 'light' | 'dark' | 'system'
