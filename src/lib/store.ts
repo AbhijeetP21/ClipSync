@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { subscribeWithSelector } from 'zustand/middleware'
-import { Clip, SavedPage, SavedNote, ClipType, AuthState, ClipsState, SavedPagesState } from '@/types'
+import { Clip, SavedPage, SavedNote, AuthState, ClipsState, SavedPagesState } from '@/types'
 
 interface AppState {
   // Authentication state
@@ -32,7 +32,7 @@ interface AppState {
 }
 
 export const useStore = create<AppState>()(
-  subscribeWithSelector((set, get) => ({
+  subscribeWithSelector((set) => ({
     // Authentication state
     auth: {
       user: null,
@@ -80,10 +80,12 @@ export const useStore = create<AppState>()(
     })),
     
     // Saved pages state
+    // Starts loading (like clips) so the Saved pages show a skeleton, not a
+    // false "no pages" or "page not found", until the first fetch lands.
     savedPages: {
       pages: [],
       notes: [],
-      isLoading: false,
+      isLoading: true,
       error: null,
     },
     setSavedPages: (pages) => set((state) => ({

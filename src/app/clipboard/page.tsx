@@ -1,20 +1,21 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { toast as sonnerToast } from 'sonner'
-import { ClipboardPaste, FileUp, Search, X } from 'lucide-react'
+import { ClipboardPaste, Search, X } from 'lucide-react'
 import { useClips, isLocalClip } from '@/hooks/useClips'
 import { useSavedPages } from '@/hooks/useSavedPages'
 import { useToast } from '@/hooks/use-toast'
+import { useDropAndPaste } from '@/hooks/useDropAndPaste'
 import { ClipComposer } from '@/components/clip-composer'
 import { ClipCard } from '@/components/clip-card'
 import { ClipBatchCard } from '@/components/clip-batch-card'
 import { LiveStatus } from '@/components/live-status'
+import { DropOverlay } from '@/components/drop-overlay'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { groupItems } from '@/lib/group-clips'
-import { namePastedImage, sortFiles } from '@/lib/clip-files'
 import { scheduleDelete, usePendingDeletes, UNDO_MS } from '@/lib/pending-deletes'
 import { cn } from '@/lib/utils'
 import { Clip, ClipFormData, ClipType, SavedNote } from '@/types'
@@ -66,15 +67,13 @@ export default function ClipboardPage() {
   const [filter, setFilter] = useState<Filter>('all')
   const [query, setQuery] = useState('')
   const [saveClipIds, setSaveClipIds] = useState<string[] | null>(null)
-  const [dragging, setDragging] = useState(false)
 
   // Clips present at first load don't animate in; later ones do, and the ones
   // made on another device also get the orange "arrived" glow.
-  const knownIds = useRef<Set<string> | null>(null)
-  if (knownIds.current === null && !isLoading) {
-    knownIds.current = new Set(clips.map((c) => c.id))
-  }
-  const isNew = (id: string) => knownIds.current !== null && !knownIds.current.has(id)
+  // Captured once, during the render where loading finishes.
+  const [knownIds, setKnownIds] = useState<Set<string> | null>(null)
+  if (knownIds === null && !isLoading) setKnownIds(new Set(clips.map((c) => c.id)))
+  const isNew = (id: string) => knownIds !== null && !knownIds.has(id)
 
   // ---- adding ------------------------------------------------------------
   const handleAddClip = async (data: ClipFormData) => {
@@ -101,80 +100,14 @@ export default function ClipboardPage() {
     [createFileClips, toast]
   )
 
-  const addFileList = useCallback(
-    async (list: Iterable<File>) => {
-      const { images, pdfs, notes } = sortFiles(list)
-      notes.forEach((note) => toast({ title: 'Some files were skipped', description: note }))
-      if (images.length > 0) await handleAddFiles(images, 'image')
-      if (pdfs.length > 0) await handleAddFiles(pdfs, 'pdf')
-    },
-    [handleAddFiles, toast]
-  )
-
-  // Paste anywhere: images become image clips; text becomes a clip unless the
-  // user is typing in a field (the add box handles its own paste).
-  useEffect(() => {
-    const onPaste = async (e: ClipboardEvent) => {
-      const items = Array.from(e.clipboardData?.items ?? [])
-      const images = items
-        .filter((i) => i.kind === 'file' && i.type.startsWith('image/'))
-        .map((i) => i.getAsFile())
-        .filter((f): f is File => !!f)
-        .map(namePastedImage)
-
-      if (images.length > 0) {
-        e.preventDefault()
-        await addFileList(images)
-        return
-      }
-
-      const target = e.target as HTMLElement | null
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
-      const text = e.clipboardData?.getData('text/plain')?.trim()
-      if (!text) return
-      e.preventDefault()
+  // Paste anywhere and drop files anywhere on the page.
+  const { dragging } = useDropAndPaste({
+    addFiles: handleAddFiles,
+    addText: async (text) => {
       const created = await createClip({ type: 'text', content: text, collapsed: false })
       if (!created) toast({ title: 'The paste was not added', description: 'Try again.', variant: 'destructive' })
-    }
-    window.addEventListener('paste', onPaste)
-    return () => window.removeEventListener('paste', onPaste)
-  }, [addFileList, createClip, toast])
-
-  // Drop files anywhere on the page.
-  useEffect(() => {
-    let depth = 0
-    const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files')
-    const onEnter = (e: DragEvent) => {
-      if (!hasFiles(e)) return
-      depth++
-      setDragging(true)
-    }
-    const onLeave = (e: DragEvent) => {
-      if (!hasFiles(e)) return
-      depth = Math.max(0, depth - 1)
-      if (depth === 0) setDragging(false)
-    }
-    const onOver = (e: DragEvent) => {
-      if (hasFiles(e)) e.preventDefault()
-    }
-    const onDrop = (e: DragEvent) => {
-      if (!hasFiles(e)) return
-      e.preventDefault()
-      depth = 0
-      setDragging(false)
-      if (e.dataTransfer?.files.length) addFileList(e.dataTransfer.files)
-    }
-    window.addEventListener('dragenter', onEnter)
-    window.addEventListener('dragleave', onLeave)
-    window.addEventListener('dragover', onOver)
-    window.addEventListener('drop', onDrop)
-    return () => {
-      window.removeEventListener('dragenter', onEnter)
-      window.removeEventListener('dragleave', onLeave)
-      window.removeEventListener('dragover', onOver)
-      window.removeEventListener('drop', onDrop)
-    }
-  }, [addFileList])
+    },
+  })
 
   // ---- deleting, with undo ---------------------------------------------
   const handleDelete = (ids: string[]) => {
@@ -378,16 +311,7 @@ export default function ClipboardPage() {
         )}
       </div>
 
-      {/* Drop files anywhere */}
-      {dragging && (
-        <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-background/80 p-6 backdrop-blur-sm">
-          <div className="pop-in rounded-3xl border-2 border-dashed border-brand bg-card px-10 py-12 text-center shadow-lg">
-            <FileUp className="mx-auto h-10 w-10 text-brand" aria-hidden="true" />
-            <p className="mt-3 font-heading text-2xl font-bold">Drop to add</p>
-            <p className="mt-1 text-muted-foreground">Images and PDFs, up to 10 MB each</p>
-          </div>
-        </div>
-      )}
+      <DropOverlay show={dragging} />
 
       {/* Save to a page */}
       <Dialog open={saveClipIds !== null} onOpenChange={(open) => !open && setSaveClipIds(null)}>

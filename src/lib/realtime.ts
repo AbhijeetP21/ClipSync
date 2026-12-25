@@ -82,9 +82,14 @@ export const subscribeToSavedNotes = (userId: string) => {
           case 'INSERT':
             useStore.getState().addSavedNote(note)
             break
-          case 'UPDATE':
-            useStore.getState().updateSavedNote(note.id, note)
+          case 'UPDATE': {
+            // Trash and restore are updates of deleted_at, not deletes.
+            const { savedPages, removeSavedNote, updateSavedNote, addSavedNote } = useStore.getState()
+            if (note.deleted_at) removeSavedNote(note.id)
+            else if (savedPages.notes.some((n) => n.id === note.id)) updateSavedNote(note.id, note)
+            else addSavedNote(note)
             break
+          }
         }
       }
     )

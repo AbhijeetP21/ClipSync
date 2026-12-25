@@ -40,6 +40,8 @@ interface ClipComposerProps {
   onAddFiles: (files: File[], type: ClipType) => Promise<unknown> | void
   placeholder?: string
   autoFocus?: boolean
+  // What is being added: "clip" on the Clipboard, "note" on a saved page.
+  noun?: 'clip' | 'note'
 }
 
 // One box for everything: type or paste text and code, or attach images and
@@ -49,6 +51,7 @@ export function ClipComposer({
   onAddFiles,
   placeholder = 'Paste or type something to sync…',
   autoFocus = false,
+  noun = 'clip',
 }: ClipComposerProps) {
   const [content, setContent] = useState('')
   const [kind, setKind] = useState<'text' | 'code'>('text')
@@ -134,7 +137,7 @@ export function ClipComposer({
       className="rounded-2xl border bg-card shadow-sm transition-[border-color,box-shadow] duration-200 focus-within:border-foreground/40 focus-within:shadow-md"
     >
       <label htmlFor="clip-composer" className="sr-only">
-        New clip
+        New {noun}
       </label>
       <textarea
         id="clip-composer"
@@ -235,7 +238,7 @@ export function ClipComposer({
             className="press flex h-10 items-center gap-2 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground transition-opacity duration-200 hover:opacity-90 disabled:opacity-40"
           >
             {isSaving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-            Add clip
+            Add {noun}
             <kbd className="hidden rounded border border-primary-foreground/30 px-1.5 py-0.5 font-sans text-[0.75rem] font-medium opacity-80 sm:inline">
               {isMac ? '⌘' : 'Ctrl'} ↵
             </kbd>

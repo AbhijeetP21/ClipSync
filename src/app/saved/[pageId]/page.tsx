@@ -1,69 +1,45 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
-import { useSavedPages } from '@/hooks/useSavedPages'
-import { useToast } from '@/hooks/use-toast'
-import { Button } from '@/components/ui/button'
+import { toast as sonnerToast } from 'sonner'
+import { ArrowLeft, GripVertical, NotebookPen, RotateCcw, Trash2 } from 'lucide-react'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import { Separator } from '@/components/ui/separator'
-import { ClipComposer } from '@/components/clip-composer'
-import { ClipCard } from '@/components/clip-card'
-import { ClipBatchCard } from '@/components/clip-batch-card'
-import {
+  closestCenter,
   DndContext,
+  DragEndEvent,
+  type Announcements,
+  type UniqueIdentifier,
+  KeyboardSensor,
   PointerSensor,
   useSensor,
   useSensors,
 } from '@dnd-kit/core'
 import {
+  arrayMove,
   SortableContext,
+  sortableKeyboardCoordinates,
   useSortable,
   verticalListSortingStrategy,
-  arrayMove,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { Icons } from '@/components/icons'
+import { useSavedPages } from '@/hooks/useSavedPages'
+import { useToast } from '@/hooks/use-toast'
+import { useDropAndPaste } from '@/hooks/useDropAndPaste'
+import { ClipComposer } from '@/components/clip-composer'
+import { ClipCard } from '@/components/clip-card'
+import { ClipBatchCard } from '@/components/clip-batch-card'
+import { DropOverlay } from '@/components/drop-overlay'
+import { PageMenu } from '@/components/page-menu'
+import { PageDialog, PageDetails } from '@/components/page-dialog'
+import { DeletePageDialog } from '@/components/delete-page-dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { groupItems } from '@/lib/group-clips'
-import { SavedNote, ClipType } from '@/types'
-
-// Sortable wrapper with a dedicated drag handle. Wraps a single note card or a
-// whole batch card so either can be reordered as one unit, while keeping the
-// card's own buttons clickable.
-function SortableShell({ id, children }: { id: string; children: React.ReactNode }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id })
-
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-    opacity: isDragging ? 0.5 : 1,
-  }
-
-  return (
-    <div ref={setNodeRef} style={style} className="flex items-start gap-2">
-      <button
-        type="button"
-        className="mt-4 cursor-grab touch-none text-muted-foreground hover:text-foreground active:cursor-grabbing"
-        aria-label="Drag to reorder"
-        {...attributes}
-        {...listeners}
-      >
-        <Icons.grip className="h-5 w-5" />
-      </button>
-      <div className="min-w-0 flex-1">{children}</div>
-    </div>
-  )
-}
+import { noteLabel } from '@/lib/note-label'
+import { UNDO_MS } from '@/lib/pending-deletes'
+import { cn } from '@/lib/utils'
+import { ClipFormData, ClipType, SavedNote } from '@/types'
 
 const TRASH_RETENTION_MS = 7 * 24 * 60 * 60 * 1000
 
@@ -73,354 +49,392 @@ function daysLeft(deletedAt?: string | null) {
   return Math.max(0, Math.ceil((expiry - Date.now()) / (24 * 60 * 60 * 1000)))
 }
 
+// One reorderable unit (a note, or a batch of files) with its drag handle. The
+// handle also works from the keyboard: Space to pick up, arrows to move.
+function SortableNote({ id, children }: { id: string; children: React.ReactNode }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id })
+  return (
+    <li
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={cn('relative flex items-start gap-1 sm:gap-2', isDragging && 'z-20 opacity-80')}
+    >
+      <button
+        type="button"
+        aria-label="Reorder"
+        className="mt-3 grid h-9 w-7 shrink-0 cursor-grab touch-none place-items-center rounded-md text-muted-foreground transition-colors duration-200 hover:bg-accent hover:text-foreground active:cursor-grabbing"
+        {...attributes}
+        {...listeners}
+      >
+        <GripVertical className="h-5 w-5" aria-hidden="true" />
+      </button>
+      <div className={cn('min-w-0 flex-1 rounded-2xl', isDragging && 'shadow-xl')}>{children}</div>
+    </li>
+  )
+}
+
 export default function SavedPage() {
   const params = useParams()
   const router = useRouter()
   const pageId = params.pageId as string
   const {
     pages,
-    notes,
+    isLoading,
     createNote,
     createFileNotes,
-    deleteNote,
     deleteNotes,
     restoreNote,
     permanentlyDeleteNote,
     purgeExpiredTrash,
     getTrashedNotes,
-    updateNote,
     updatePage,
+    deletePage,
     setNotePositions,
     getNotesByPage,
   } = useSavedPages()
   const { toast } = useToast()
-  const [isInputExpanded, setIsInputExpanded] = useState(false)
-  const [isTrashOpen, setIsTrashOpen] = useState(false)
-  const [trashedNotes, setTrashedNotes] = useState<SavedNote[]>([])
-  const [isRenameOpen, setIsRenameOpen] = useState(false)
-  const [renameValue, setRenameValue] = useState('')
 
-  // Require an 8px drag before activating, so plain clicks reach the buttons.
+  const [editOpen, setEditOpen] = useState(false)
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [trashOpen, setTrashOpen] = useState(false)
+  const [trash, setTrash] = useState<SavedNote[] | null>(null)
+  const [confirmingId, setConfirmingId] = useState<string | null>(null)
+  // Set while this page is being deleted, so its removal doesn't flash "not found".
+  const [leaving, setLeaving] = useState(false)
+
+  // An 8px move starts a drag, so plain clicks still reach the card's buttons.
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 8 } })
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   )
 
-  const currentPage = pages.find((p) => p.id === pageId)
+  const page = pages.find((p) => p.id === pageId)
   const pageNotes = getNotesByPage(pageId)
-  const noteGroups = groupItems(pageNotes)
-  const sortableUnitIds = noteGroups.map((g) => g.key)
+  const groups = groupItems(pageNotes)
+  const fileCount = pageNotes.filter((n) => n.file_path).length
 
-  const loadTrash = useCallback(async () => {
-    await purgeExpiredTrash(pageId)
-    setTrashedNotes(await getTrashedNotes(pageId))
-  }, [pageId, purgeExpiredTrash, getTrashedNotes])
-
-  // Purge expired trash whenever the page opens.
+  // Remove trash older than 7 days whenever the page opens.
   useEffect(() => {
     purgeExpiredTrash(pageId)
   }, [pageId, purgeExpiredTrash])
 
-  const handleAddNote = async (noteData: any) => {
-    const result = await createNote(pageId, noteData)
-    if (result) {
-      toast({ title: 'Note Added', description: 'Your note has been added to this page.' })
-      setIsInputExpanded(false)
-    } else {
-      toast({
-        title: 'Error',
-        description: 'Failed to add note. Please try again.',
-        variant: 'destructive',
-      })
+  // ---- adding ------------------------------------------------------------
+  const handleAddNote = async (data: ClipFormData) => {
+    const created = await createNote(pageId, { ...data, collapsed: false } as Parameters<typeof createNote>[1])
+    if (!created) {
+      toast({ title: 'The note was not added', description: 'Check your connection and try again.', variant: 'destructive' })
+      return false
     }
+    return true
   }
 
-  const handleAddNoteFiles = async (files: File[], type: ClipType) => {
-    const created = await createFileNotes(pageId, files, type)
-    if (created.length > 0) {
-      toast({
-        title: created.length > 1 ? `Added ${created.length} files` : 'File added',
-        description: 'Added to this page.',
-      })
-      setIsInputExpanded(false)
-    } else {
-      toast({ title: 'Upload failed', description: 'Please try again.', variant: 'destructive' })
+  const handleAddFiles = useCallback(
+    async (files: File[], type: ClipType) => {
+      const created = await createFileNotes(pageId, files, type)
+      if (created.length < files.length) {
+        toast({
+          title: created.length === 0 ? 'Upload failed' : `${files.length - created.length} of ${files.length} files failed`,
+          description: 'Check your connection and try again.',
+          variant: 'destructive',
+        })
+      }
+      return created
+    },
+    [createFileNotes, pageId, toast]
+  )
+
+  const { dragging } = useDropAndPaste({
+    addFiles: handleAddFiles,
+    addText: async (text) => {
+      const created = await createNote(pageId, { type: 'text', content: text, collapsed: false } as Parameters<typeof createNote>[1])
+      if (!created) toast({ title: 'The paste was not added', description: 'Try again.', variant: 'destructive' })
+    },
+  })
+
+  // ---- deleting: to the Trash, with undo --------------------------------
+  const handleDelete = async (ids: string[]) => {
+    const ok = await deleteNotes(ids)
+    if (!ok) {
+      toast({ title: 'Delete failed', description: 'Try again.', variant: 'destructive' })
+      return
     }
+    sonnerToast(ids.length === 1 ? 'Moved to Trash' : `${ids.length} notes moved to Trash`, {
+      description: 'Kept for 7 days.',
+      duration: UNDO_MS,
+      action: {
+        label: 'Undo',
+        onClick: async () => {
+          const results = await Promise.all(ids.map((id) => restoreNote(id)))
+          if (results.some((r) => !r)) toast({ title: 'Some notes were not restored', description: 'Find them in the Trash.', variant: 'destructive' })
+        },
+      },
+    })
   }
 
-  const handleDeleteMany = async (ids: string[]) => {
-    const success = await deleteNotes(ids)
-    if (success) {
-      toast({
-        title: 'Moved to Trash',
-        description: `${ids.length} note${ids.length > 1 ? 's' : ''} moved to trash.`,
-      })
-    } else {
-      toast({ title: 'Error', description: 'Failed to delete.', variant: 'destructive' })
-    }
+  // ---- reordering -------------------------------------------------------
+  const handleDragEnd = async ({ active, over }: DragEndEvent) => {
+    if (!over || active.id === over.id) return
+    const from = groups.findIndex((g) => g.key === active.id)
+    const to = groups.findIndex((g) => g.key === over.id)
+    if (from === -1 || to === -1) return
+    // Move whole units (a note, or a batch as one block), then save every note's place.
+    const orderedIds = arrayMove(groups, from, to).flatMap((g) => (g.kind === 'batch' ? g.items.map((i) => i.id) : [g.item.id]))
+    const ok = await setNotePositions(orderedIds)
+    if (!ok) toast({ title: 'The new order was not saved', description: 'Try again.', variant: 'destructive' })
   }
 
-  const handleDeleteNote = async (id: string) => {
-    const success = await deleteNote(id)
-    if (success) {
-      toast({ title: 'Moved to Trash', description: 'The note will be kept for 7 days.' })
-    } else {
-      toast({
-        title: 'Error',
-        description: 'Failed to delete note. Please try again.',
-        variant: 'destructive',
-      })
-    }
+  // What screen readers hear while moving a note: its text and position, not ids.
+  const unitName = (id: UniqueIdentifier) => {
+    const g = groups.find((u) => u.key === id)
+    if (!g) return 'Note'
+    return g.kind === 'batch' ? `${g.items.length} files` : `“${noteLabel(g.item, 40)}”`
+  }
+  const place = (id: UniqueIdentifier) => `position ${groups.findIndex((u) => u.key === id) + 1} of ${groups.length}`
+  const announcements: Announcements = {
+    onDragStart: ({ active }) => `Picked up ${unitName(active.id)}, at ${place(active.id)}.`,
+    onDragOver: ({ active, over }) => (over ? `${unitName(active.id)} is over ${place(over.id)}.` : undefined),
+    onDragEnd: ({ active, over }) =>
+      over ? `${unitName(active.id)} dropped at ${place(over.id)}.` : `${unitName(active.id)} dropped.`,
+    onDragCancel: ({ active }) => `Move cancelled. ${unitName(active.id)} is back where it was.`,
   }
 
-  const handleToggleCollapse = async (id: string) => {
-    const note = notes.find((n) => n.id === id)
-    if (note) {
-      await updateNote(id, { collapsed: !note.collapsed })
+  // ---- page -------------------------------------------------------------
+  const handleEdit = async (details: PageDetails) => {
+    const ok = await updatePage(pageId, details)
+    if (!ok) toast({ title: 'The page was not changed', description: 'Try again.', variant: 'destructive' })
+    return ok
+  }
+
+  const handleDeletePage = async () => {
+    const name = page?.name
+    setLeaving(true)
+    const ok = await deletePage(pageId)
+    if (!ok) {
+      setLeaving(false)
+      toast({ title: 'The page was not deleted', description: 'Try again.', variant: 'destructive' })
+      return false
     }
+    toast({ title: `Deleted ${name}` })
+    router.push('/saved')
+    return true
+  }
+
+  // ---- trash ------------------------------------------------------------
+  const openTrash = async () => {
+    setTrash(null)
+    setConfirmingId(null)
+    setTrashOpen(true)
+    setTrash(await getTrashedNotes(pageId))
   }
 
   const handleRestore = async (id: string) => {
-    const success = await restoreNote(id)
-    if (success) {
-      setTrashedNotes((prev) => prev.filter((n) => n.id !== id))
-      toast({ title: 'Restored', description: 'The note is back in your page.' })
-    } else {
-      toast({ title: 'Error', description: 'Failed to restore note.', variant: 'destructive' })
-    }
+    if (await restoreNote(id)) setTrash((t) => t?.filter((n) => n.id !== id) ?? null)
+    else toast({ title: 'The note was not restored', description: 'Try again.', variant: 'destructive' })
   }
 
   const handleDeleteForever = async (note: SavedNote) => {
-    const confirmed = confirm('Permanently delete this note? This cannot be undone.')
-    if (!confirmed) return
-    const success = await permanentlyDeleteNote(note.id, note.file_path)
-    if (success) {
-      setTrashedNotes((prev) => prev.filter((n) => n.id !== note.id))
-      toast({ title: 'Deleted', description: 'The note was permanently removed.' })
-    } else {
-      toast({ title: 'Error', description: 'Failed to delete note.', variant: 'destructive' })
-    }
+    if (await permanentlyDeleteNote(note.id, note.file_path)) setTrash((t) => t?.filter((n) => n.id !== note.id) ?? null)
+    else toast({ title: 'The note was not deleted', description: 'Try again.', variant: 'destructive' })
+    setConfirmingId(null)
   }
 
-  const handleDragEnd = async (event: any) => {
-    const { active, over } = event
-    if (!over || active.id === over.id) return
-    const oldIndex = noteGroups.findIndex((g) => g.key === active.id)
-    const newIndex = noteGroups.findIndex((g) => g.key === over.id)
-    if (oldIndex === -1 || newIndex === -1) return
-
-    // Reorder whole units (a single note, or a batch as one block), then flatten
-    // to an absolute list of note ids and persist their new positions.
-    const reordered = arrayMove(noteGroups, oldIndex, newIndex)
-    const orderedIds = reordered.flatMap((g) =>
-      g.kind === 'batch' ? g.items.map((i) => i.id) : [g.item.id]
-    )
-    await setNotePositions(orderedIds)
-  }
-
-  const openTrash = async () => {
-    setIsTrashOpen(true)
-    await loadTrash()
-  }
-
-  const openRename = () => {
-    setRenameValue(currentPage?.name ?? '')
-    setIsRenameOpen(true)
-  }
-
-  const handleRename = async () => {
-    const name = renameValue.trim()
-    if (!name) {
-      toast({ title: 'Error', description: 'Page name cannot be empty.', variant: 'destructive' })
-      return
-    }
-    const success = await updatePage(pageId, { name })
-    if (success) {
-      toast({ title: 'Renamed', description: 'Your page has been renamed.' })
-      setIsRenameOpen(false)
-    } else {
-      toast({ title: 'Error', description: 'Failed to rename. Please try again.', variant: 'destructive' })
-    }
-  }
-
-  const trashLabel = (note: SavedNote) => {
-    if (note.type === 'image' || note.type === 'pdf') return note.file_name || 'File'
-    const text = (note.content || '').trim()
-    return text.length > 60 ? text.slice(0, 60) + '…' : text || '(empty)'
-  }
-
-  if (!currentPage) {
+  // ---- states before the page is known --------------------------------
+  if (!page) {
+    if (leaving) return null
     return (
-      <div className="flex-1 flex items-center justify-center">
-        <div className="text-center">
-          <h1 className="text-2xl font-bold">Page Not Found</h1>
-          <p className="text-muted-foreground">This saved page does not exist.</p>
-          <Button onClick={() => router.push('/saved')} className="mt-4">
-            Go to Saved Pages
-          </Button>
-        </div>
+      <div className="mx-auto w-full max-w-4xl px-4 pb-24 pt-6 sm:px-6 sm:pt-10">
+        {isLoading ? (
+          <div role="status" aria-label="Loading page" className="space-y-4">
+            <div className="h-4 w-16 animate-pulse rounded bg-muted" />
+            <div className="h-10 w-2/3 max-w-sm animate-pulse rounded-lg bg-muted" />
+            <div className="h-32 animate-pulse rounded-2xl border bg-card" />
+            <div className="h-24 animate-pulse rounded-2xl border bg-card" />
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-dashed px-6 py-12 text-center">
+            <p className="font-heading text-2xl font-bold tracking-tight">This page doesn’t exist</p>
+            <p className="mt-2 text-muted-foreground">It may have been deleted, maybe on another device.</p>
+            <Link
+              href="/saved"
+              className="press mt-5 inline-flex h-10 items-center gap-1.5 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              All saved pages
+            </Link>
+          </div>
+        )}
       </div>
     )
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col">
-      {/* Header */}
-      <div className="flex flex-col gap-3 p-4 border-b sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center space-x-4">
-          <h1 className="text-2xl font-bold">
-            {currentPage.emoji} {currentPage.name}
+    <div className="mx-auto w-full max-w-4xl px-4 pb-24 pt-6 sm:px-6 sm:pt-10">
+      <Link
+        href="/saved"
+        className="-ml-1 inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-sm font-medium text-muted-foreground transition-colors duration-200 hover:text-foreground"
+      >
+        <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+        Saved
+      </Link>
+
+      <div className="mb-5 mt-2 flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="flex items-start gap-2 font-heading text-3xl font-bold tracking-tight sm:text-4xl">
+            <span aria-hidden="true">{page.emoji}</span>
+            <span className="min-w-0 break-words">{page.name}</span>
           </h1>
-          <span className="text-sm text-muted-foreground">{pageNotes.length} notes</span>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {pageNotes.length === 0 ? 'No notes yet' : `${pageNotes.length} ${pageNotes.length === 1 ? 'note' : 'notes'}`}
+          </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={openRename}>
-            <Icons.edit className="mr-2 h-4 w-4" />
-            Rename
-          </Button>
-          <Button variant="outline" onClick={openTrash}>
-            <Icons.trash className="mr-2 h-4 w-4" />
-            Trash
-          </Button>
-          <Button variant="outline" onClick={() => router.push('/saved')}>
-            <Icons.arrowLeft className="mr-2 h-4 w-4" />
-            Back to Pages
-          </Button>
-          <Button onClick={() => setIsInputExpanded(!isInputExpanded)}>
-            <Icons.plus className="mr-2 h-4 w-4" />
-            Add Note
-          </Button>
+        <div className="mt-1 flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={openTrash}
+            className="press flex h-10 min-w-10 items-center justify-center gap-1.5 rounded-full border bg-card text-sm font-medium text-muted-foreground transition-colors duration-200 hover:bg-accent hover:text-foreground sm:px-3.5"
+          >
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+            {/* Icon only on phones, to leave room for the page name. */}
+            <span className="max-sm:sr-only">Trash</span>
+          </button>
+          <PageMenu pageName={page.name} onEdit={() => setEditOpen(true)} onDelete={() => setDeleteOpen(true)} />
         </div>
       </div>
 
-      {/* Note Input */}
-      {isInputExpanded && (
-        <>
-          <Separator />
-          <div className="p-4">
-            <ClipComposer onAddClip={handleAddNote} onAddFiles={handleAddNoteFiles} placeholder="Paste or type a note…" autoFocus />
+      <ClipComposer onAddClip={handleAddNote} onAddFiles={handleAddFiles} placeholder="Paste or type a note…" noun="note" />
+
+      <div className="mt-6">
+        {pageNotes.length === 0 ? (
+          <div className="rounded-2xl border border-dashed px-6 py-12 text-center">
+            <NotebookPen className="mx-auto h-9 w-9 text-brand" aria-hidden="true" />
+            <p className="mt-4 font-heading text-2xl font-bold tracking-tight">Nothing on this page yet</p>
+            <p className="mx-auto mt-2 max-w-md text-muted-foreground">
+              Type in the box above, paste or drop files anywhere here, or use Save on a clip in your{' '}
+              <Link href="/clipboard" className="font-medium text-foreground underline underline-offset-4">
+                Clipboard
+              </Link>
+              .
+            </p>
           </div>
-          <Separator />
-        </>
-      )}
-
-      {/* Notes List */}
-      {/* Radix wraps the content in a display:table div that will not shrink
-          below its widest child, which pushed cards off narrow screens. */}
-      <ScrollArea className="flex-1 [&_[data-radix-scroll-area-viewport]>div]:!block">
-        <div className="p-4">
-          {pageNotes.length === 0 ? (
-            <div className="text-center py-12 text-muted-foreground">
-              <Icons.bookmark className="mx-auto h-12 w-12 mb-4 opacity-50" />
-              <p className="text-lg">No notes in this page yet</p>
-              <p className="text-sm">Add your first note to start organizing your clips.</p>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-muted-foreground">
-                  Drag the handle to reorder notes
-                </span>
-              </div>
-              <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
-                <SortableContext items={sortableUnitIds} strategy={verticalListSortingStrategy}>
-                  <div className="space-y-4">
-                    {noteGroups.map((group) => (
-                      <SortableShell key={group.key} id={group.key}>
-                        {group.kind === 'batch' ? (
-                          <ClipBatchCard items={group.items} onDelete={handleDeleteMany} />
-                        ) : (
-                          <ClipCard
-                            clip={group.item}
-                            onDelete={() => handleDeleteNote(group.item.id)}
-                            onToggleCollapse={() => handleToggleCollapse(group.item.id)}
-                          />
-                        )}
-                      </SortableShell>
-                    ))}
-                  </div>
-                </SortableContext>
-              </DndContext>
-            </div>
-          )}
-        </div>
-      </ScrollArea>
-
-      {/* Rename dialog */}
-      <Dialog open={isRenameOpen} onOpenChange={setIsRenameOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Rename page</DialogTitle>
-            <DialogDescription>Give this page a new name.</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2 py-2">
-            <Label htmlFor="rename">Page name</Label>
-            <Input
-              id="rename"
-              value={renameValue}
-              onChange={(e) => setRenameValue(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault()
-                  handleRename()
-                }
-              }}
-              placeholder="Enter page name..."
-              autoFocus
-            />
-          </div>
-          <DialogFooter>
-            <Button onClick={handleRename}>
-              <Icons.save className="mr-2 h-4 w-4" />
-              Save
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Trash dialog */}
-      <Dialog open={isTrashOpen} onOpenChange={setIsTrashOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Trash</DialogTitle>
-            <DialogDescription>
-              Deleted notes are kept for 7 days, then removed automatically.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="max-h-[60vh] space-y-2 overflow-auto py-2">
-            {trashedNotes.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Trash is empty.</p>
-            ) : (
-              trashedNotes.map((note) => (
-                <div
-                  key={note.id}
-                  className="flex items-center justify-between gap-2 rounded-md border p-3"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">{trashLabel(note)}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {note.type} · deletes in {daysLeft(note.deleted_at)} day
-                      {daysLeft(note.deleted_at) === 1 ? '' : 's'}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 gap-1">
-                    <Button variant="ghost" size="sm" onClick={() => handleRestore(note.id)}>
-                      <Icons.restore className="mr-1 h-4 w-4" />
-                      Restore
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="text-destructive hover:text-destructive/90"
-                      onClick={() => handleDeleteForever(note)}
-                    >
-                      <Icons.trash className="mr-1 h-4 w-4" />
-                      Delete
-                    </Button>
-                  </div>
-                </div>
-              ))
+        ) : (
+          <>
+            {groups.length > 1 && (
+              <p className="mb-3 flex items-center gap-1 text-sm text-muted-foreground">
+                Drag <GripVertical className="h-4 w-4" aria-hidden="true" /> to reorder.
+              </p>
             )}
-          </div>
+            <DndContext
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragEnd={handleDragEnd}
+              accessibility={{
+                announcements,
+                screenReaderInstructions: {
+                  draggable: 'To move this note, press Space. Use the arrow keys to move it, then Space to drop it, or Escape to cancel.',
+                },
+              }}
+            >
+              <SortableContext items={groups.map((g) => g.key)} strategy={verticalListSortingStrategy}>
+                <ul className="space-y-3">
+                  {groups.map((group) => (
+                    <SortableNote key={group.key} id={group.key}>
+                      {group.kind === 'batch' ? (
+                        <ClipBatchCard items={group.items} onDelete={handleDelete} />
+                      ) : (
+                        <ClipCard clip={group.item} onDelete={() => handleDelete([group.item.id])} />
+                      )}
+                    </SortableNote>
+                  ))}
+                </ul>
+              </SortableContext>
+            </DndContext>
+          </>
+        )}
+      </div>
+
+      <DropOverlay show={dragging} />
+
+      <PageDialog
+        open={editOpen}
+        onOpenChange={setEditOpen}
+        initial={{ name: page.name, emoji: page.emoji }}
+        onSubmit={handleEdit}
+      />
+      <DeletePageDialog
+        page={deleteOpen ? page : null}
+        noteCount={pageNotes.length}
+        fileCount={fileCount}
+        onOpenChange={setDeleteOpen}
+        onConfirm={handleDeletePage}
+      />
+
+      {/* Trash */}
+      <Dialog open={trashOpen} onOpenChange={setTrashOpen}>
+        <DialogContent className="rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="font-heading text-xl">Trash</DialogTitle>
+            <DialogDescription>Deleted notes stay here for 7 days, then they’re removed for good.</DialogDescription>
+          </DialogHeader>
+          {trash === null ? (
+            <p role="status" className="py-4 text-sm text-muted-foreground">
+              Loading…
+            </p>
+          ) : trash.length === 0 ? (
+            <p className="py-4 text-sm text-muted-foreground">The Trash is empty.</p>
+          ) : (
+            <ul className="-mx-1 max-h-[60vh] space-y-2 overflow-y-auto px-1">
+              {trash.map((note) => {
+                const days = daysLeft(note.deleted_at)
+                const confirming = confirmingId === note.id
+                return (
+                  <li key={note.id} className="rounded-xl border bg-card p-3">
+                    <p className="truncate text-sm font-medium">{noteLabel(note, 60)}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {days <= 1 ? 'Removed within a day' : `Removed in ${days} days`}
+                    </p>
+                    <div className="mt-2 flex flex-wrap justify-end gap-1.5">
+                      {confirming ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmingId(null)}
+                            className="press h-9 rounded-full border px-3.5 text-sm font-medium hover:bg-accent"
+                          >
+                            Keep
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteForever(note)}
+                            className="press h-9 rounded-full bg-destructive px-3.5 text-sm font-semibold text-destructive-foreground"
+                          >
+                            Delete forever
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmingId(note.id)}
+                            className="press h-9 rounded-full px-3.5 text-sm font-medium text-danger-text hover:bg-accent"
+                          >
+                            Delete…
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRestore(note.id)}
+                            className="press flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium hover:bg-accent"
+                          >
+                            <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                            Restore
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </li>
+                )
+              })}
+            </ul>
+          )}
         </DialogContent>
       </Dialog>
     </div>

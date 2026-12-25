@@ -116,7 +116,7 @@ export const useAuth = () => {
     // never sees it flash on screen.
     const { setClips, setSavedPages } = useStore.getState()
     setClips({ clips: [], isLoading: true, error: null })
-    setSavedPages({ pages: [], notes: [] })
+    setSavedPages({ pages: [], notes: [], isLoading: true, error: null })
 
     setAuth({ 
       user: null, 

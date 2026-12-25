@@ -3,7 +3,7 @@
 import { usePathname } from 'next/navigation'
 import { AppBar } from '@/components/app-bar'
 
-// Routes that render without the app chrome (no sidebar): the public marketing
+// Routes that render without the app chrome (no top bar): the public marketing
 // landing page, the sign-in page, and the auth callback.
 const CHROMELESS_ROUTES = ['/', '/login', '/auth/callback']
 
