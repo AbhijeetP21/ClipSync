@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- ClipSync mark: one clip, copied onto a second device. Colours are the
+       site's light and dark tokens (ink, paper, accent), chosen by the
+       browser's own light/dark setting. -->
+  <style>
+    .tile { fill: #10172a; }
+    .back { fill: none; stroke: #f4f3ef; }
+    .front { fill: #cf4517; }
+    .line { fill: #f4f3ef; }
+    @media (prefers-color-scheme: dark) {
+      .tile { fill: #ebe9e3; }
+      .back { stroke: #0d121b; }
+      .front { fill: #ff7d4d; }
+      .line { fill: #0d121b; }
+    }
+  </style>
+  <rect class="tile" width="64" height="64" rx="15" />
+  <rect class="back" x="13" y="11" width="25" height="31" rx="6" stroke-width="4.5" />
+  <rect class="front" x="25" y="22" width="27" height="32" rx="6.5" />
+  <rect class="line" x="31" y="31" width="15" height="4" rx="2" />
+  <rect class="line" x="31" y="39.5" width="9.5" height="4" rx="2" />
+</svg>
